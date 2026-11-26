@@ -183,10 +183,10 @@
     },
     "bcm27xx/bcm2712": {
       "sdk": "openwrt-sdk-bcm27xx-bcm2712_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "a151118d44626a3c6c04aaa030c5d40fd2cd11439f7ccd995bd0d52fc2e5c05e",
-      "kernel": "6.18.64-1-633b517d42af1ba5f48d51e4ef7a2c19",
+      "sdk_sha256": "beadc5ceea5cce0c09057778fd16bae4fe47742dbe11ff24efed6adc97b97910",
+      "kernel": "6.18.64-1-8b82a4768e6debf913ab88425791276f",
       "arch": "aarch64_cortex-a76",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38567-f76496253d"
     },
     "ipq40xx/generic": {
       "sdk": "openwrt-sdk-ipq40xx-generic_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst",
