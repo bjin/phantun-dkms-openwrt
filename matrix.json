@@ -211,10 +211,10 @@
     },
     "qualcommax/ipq50xx": {
       "sdk": "openwrt-sdk-qualcommax-ipq50xx_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "d753cb456221a57af9b58f8d704bf2be47664724e1ecf7ca54b788ebf1ce9462",
-      "kernel": "6.18.64-1-64e63f3da135d1fbf27d01a5c03208f1",
+      "sdk_sha256": "96795735f4ac683284f66ee91b4edbad887c86b02516fd159e2a21e8b9cb96bf",
+      "kernel": "6.18.64-1-89d0db7c61e2f32bb4b144f4fbb18121",
       "arch": "aarch64_cortex-a53",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38656-20ce29310b"
     },
     "qualcommax/ipq807x": {
       "sdk": "openwrt-sdk-qualcommax-ipq807x_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
@@ -239,10 +239,10 @@
     },
     "x86/64": {
       "sdk": "openwrt-sdk-x86-64_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "4a715a9162a6b7fe326227f35c78da1c83e92e9388873314985d815036a5f101",
-      "kernel": "6.18.64-1-0519d08487dcc789a8d8902687df25cc",
+      "sdk_sha256": "6fdd257af821bfcc867bb81ba64b7340a01fad479d896c698c0339bd0f3d0325",
+      "kernel": "6.18.64-1-45f916264148d8311a541aff1fce6766",
       "arch": "x86_64",
-      "version_code": "r38490-0e2c2badbe"
+      "version_code": "r38655-cdbd338004"
     }
   }
 }
