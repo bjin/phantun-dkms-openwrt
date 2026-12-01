@@ -176,38 +176,38 @@
   "snapshot": {
     "ath79/generic": {
       "sdk": "openwrt-sdk-ath79-generic_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "131d71b9ccf5a109c8b66e3ae13038e6690a17422ce75e846be74b70629ea836",
-      "kernel": "6.18.64-1-96f0d330b3c066660595464bed0fb7b6",
+      "sdk_sha256": "0452a36ff6950f388573c25262efc96b48a72b18b94b476d7587c4bcad550f65",
+      "kernel": "6.18.64-1-e0776dbe372248cae2d3419d9685bfb0",
       "arch": "mips_24kc",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38668-83fbea0d3a"
     },
     "bcm27xx/bcm2712": {
       "sdk": "openwrt-sdk-bcm27xx-bcm2712_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "ef6280cd8cc39e1f133624142415d9ea65249b4adeba59e172d4d14c175116fa",
-      "kernel": "6.18.64-1-b0ee0db5cda833e6a0ee9e0d9940eba2",
+      "sdk_sha256": "9e715588a13254cebc9944c270101cd725c1e00b6c899a2c3195f7663cf55abc",
+      "kernel": "6.18.64-1-5387f37a464f7c0ddeae23f2bd565322",
       "arch": "aarch64_cortex-a76",
-      "version_code": "r38580-87b6393560"
+      "version_code": "r38671-c120679bf1"
     },
     "ipq40xx/generic": {
       "sdk": "openwrt-sdk-ipq40xx-generic_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst",
-      "sdk_sha256": "cf1836852e1d4d90ec3a828fe4b903d167adcad67b985f1c472aa99ab9113c61",
-      "kernel": "6.18.64-1-82036deb6162592073792af5346eedbd",
+      "sdk_sha256": "114e7a11decab0781a093ad4f378610bc8d7ddec47c005ecb9474ace084c045e",
+      "kernel": "6.18.64-1-bb70b481e15c40f5316128a14a92e281",
       "arch": "arm_cortex-a7_neon-vfpv4",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38666-bdd6a19b10"
     },
     "mediatek/filogic": {
       "sdk": "openwrt-sdk-mediatek-filogic_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "40794d6157108c7187dc5fd4f9686382ca0163c38918c62235e38480472d255d",
-      "kernel": "6.18.64-1-0011ea4d08f27770cb30251cb10b1094",
+      "sdk_sha256": "d19b51eaae47e5d7322b6407fac1bdd7a776cdc7ac90e53d978f1046f10b6e46",
+      "kernel": "6.18.64-1-4912ae1681c5ea79a18c890b2c4ad938",
       "arch": "aarch64_cortex-a53",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38668-83fbea0d3a"
     },
     "mediatek/mt7622": {
       "sdk": "openwrt-sdk-mediatek-mt7622_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "95571bcd282d9e97723a6862ec4accd711770af4eb98418ce43407ff73713a59",
-      "kernel": "6.18.64-1-f72a7756a560e044737a6bb4296ab0b9",
+      "sdk_sha256": "691462407b984a056fcd440dc83d1618f7c070cf984003d356f64f30c9b9e0c7",
+      "kernel": "6.18.64-1-d73898bbc394472430af7ac58d7b52e7",
       "arch": "aarch64_cortex-a53",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38668-83fbea0d3a"
     },
     "qualcommax/ipq50xx": {
       "sdk": "openwrt-sdk-qualcommax-ipq50xx_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
@@ -218,24 +218,24 @@
     },
     "qualcommax/ipq807x": {
       "sdk": "openwrt-sdk-qualcommax-ipq807x_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "42b741f23a9fd808a9d17c7044e3896c4b780c57f5ce56922febd666608c3dff",
-      "kernel": "6.18.64-1-e72ea4884514de956cac9ef2737a2d6b",
+      "sdk_sha256": "e35e51bce3aa10e3da300edbd4c83c0c93f2472c0ff5b3258c5b2affb3780bb2",
+      "kernel": "6.18.64-1-527318c33510129298a8fcb12b479378",
       "arch": "aarch64_cortex-a53",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38671-c120679bf1"
     },
     "ramips/mt7621": {
       "sdk": "openwrt-sdk-ramips-mt7621_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "faaee9fc4981358743aa6517c21aaf37fba54853f301c1dca3c42581ae3389fc",
-      "kernel": "6.18.64-1-82f88522fd96c087ff8c08ae26fc6438",
+      "sdk_sha256": "283c6c6b4664e844b2eb95afabbd96f830bc0b0011d2b5d18f263b3964c5a8f2",
+      "kernel": "6.18.64-1-8bde8fe675d961ac8bdf069098a5a370",
       "arch": "mipsel_24kc",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38668-83fbea0d3a"
     },
     "rockchip/armv8": {
       "sdk": "openwrt-sdk-rockchip-armv8_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
-      "sdk_sha256": "241862ae4d04249cf91cee3caf70bfc66010d36dfea8afe1260666edc7228622",
-      "kernel": "6.18.64-1-228c2f4476fc912e92b3b95400e3e294",
+      "sdk_sha256": "5fdfd22785ca6faf1c9eadf5b42d35a7908c49af62aa1b38e74c8eee5a168f22",
+      "kernel": "6.18.64-1-301a332d695ae021568274fedcc043b3",
       "arch": "aarch64_generic",
-      "version_code": "r38489-8b34d6283f"
+      "version_code": "r38668-83fbea0d3a"
     },
     "x86/64": {
       "sdk": "openwrt-sdk-x86-64_gcc-15.3.0_musl.Linux-x86_64.tar.zst",
