@@ -172,6 +172,153 @@
         }
       }
     },
-    "immortalwrt": {}
+    "immortalwrt": {
+      "25.12": {
+        "25.12.2": {
+          "ath79/generic": {
+            "sdk": "immortalwrt-sdk-25.12.2-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "fed5015c3a35d5cf2b8932e7a14ee7f05ddf403d5319005005a7b0e900ca5c7b",
+            "kernel": "6.12.103-1-1de71a8343fa34d4b575671ddf77cbb7",
+            "arch": "mips_24kc",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "bcm27xx/bcm2712": {
+            "sdk": "immortalwrt-sdk-25.12.2-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "a132cbcd608285de03998079f90111510fa1693836d81d271f042ae5599f25f7",
+            "kernel": "6.12.103-1-9614b8338b7dea1d5b70340f90254007",
+            "arch": "aarch64_cortex-a76",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "ipq40xx/generic": {
+            "sdk": "immortalwrt-sdk-25.12.2-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+            "sdk_sha256": "642163c186970b09a71d688ba14f6ce677dfa08d86f05567e56ed6a60f6d82cc",
+            "kernel": "6.12.103-1-998ea31d74643c416ab9780a50b0f5b0",
+            "arch": "arm_cortex-a7_neon-vfpv4",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "mediatek/filogic": {
+            "sdk": "immortalwrt-sdk-25.12.2-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "03c688afec12a97ab2d28daa6469a467be18a7d123da6b278002f897de66ef62",
+            "kernel": "6.12.103-1-b5b7729ffbba3ecdd83f339de8fadfb8",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "mediatek/mt7622": {
+            "sdk": "immortalwrt-sdk-25.12.2-mediatek-mt7622_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "f1b1727bba8470cd6a4f5bb0a0f9655126f27a152a51862cd9c795503b3efccc",
+            "kernel": "6.12.103-1-39be0b5c3b814bfe0674f7cb55e2d01f",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "qualcommax/ipq50xx": {
+            "sdk": "immortalwrt-sdk-25.12.2-qualcommax-ipq50xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "0ceb26b26fb9dfdb4dd035a1bc2ee49c6ee560a08848195e16d2afc6697b5f45",
+            "kernel": "6.12.103-1-6dc88cd23de5d9ac7327128d6f2ef611",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "qualcommax/ipq807x": {
+            "sdk": "immortalwrt-sdk-25.12.2-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "e0d1f3734b72a9e70abeac0714184c7a0feb221da2179f2a3144e5544cdf7b77",
+            "kernel": "6.12.103-1-c5fe25f940ba9f717df38837c2b69316",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "ramips/mt7621": {
+            "sdk": "immortalwrt-sdk-25.12.2-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "8b8c6a61c8f62ad984895607d7b7f4893d46a1528212e3460b5b6c60f85d3d35",
+            "kernel": "6.12.103-1-6a2bf6a139096c2bbdc3e52f4b809523",
+            "arch": "mipsel_24kc",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "rockchip/armv8": {
+            "sdk": "immortalwrt-sdk-25.12.2-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "732a18e11ccc2ad603762856d14e1b40f8d0b9bb217c288e7c159b639be30a98",
+            "kernel": "6.12.103-1-9695dbb0de913313770c73e57b594a48",
+            "arch": "aarch64_generic",
+            "version_code": "r38135-0c4cd0f9920a"
+          },
+          "x86/64": {
+            "sdk": "immortalwrt-sdk-25.12.2-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "4d4631f134c2f27215a91aa7ef5bf9a01ea96c2450d3b8a5c38048c32462ac60",
+            "kernel": "6.12.103-1-0413601b1c3f0490e17f340fe09229ea",
+            "arch": "x86_64",
+            "version_code": "r38135-0c4cd0f9920a"
+          }
+        },
+        "25.12.1": {
+          "ath79/generic": {
+            "sdk": "immortalwrt-sdk-25.12.1-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "3825723498770b09fb47fe82a1cd50285ea7645753f1214f79f7d55bbc0e38ea",
+            "kernel": "6.12.94-1-1de71a8343fa34d4b575671ddf77cbb7",
+            "arch": "mips_24kc",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "bcm27xx/bcm2712": {
+            "sdk": "immortalwrt-sdk-25.12.1-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "70d0100420fc65ca7d5f10d308282749259d71f472b607392bd421ad5de1c44a",
+            "kernel": "6.12.94-1-9614b8338b7dea1d5b70340f90254007",
+            "arch": "aarch64_cortex-a76",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "ipq40xx/generic": {
+            "sdk": "immortalwrt-sdk-25.12.1-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+            "sdk_sha256": "f51ebf2f26d04ff0f2a3406d31a4842fc1e111af277c18e71e8fdba1f3a94016",
+            "kernel": "6.12.94-1-998ea31d74643c416ab9780a50b0f5b0",
+            "arch": "arm_cortex-a7_neon-vfpv4",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "mediatek/filogic": {
+            "sdk": "immortalwrt-sdk-25.12.1-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "1dede7c6afa3184eda37511e47a628f6674d2da2ce99a65f788f910ec57c9e5a",
+            "kernel": "6.12.94-1-b5b7729ffbba3ecdd83f339de8fadfb8",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "mediatek/mt7622": {
+            "sdk": "immortalwrt-sdk-25.12.1-mediatek-mt7622_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "954559a49ed2b4bf4e7176d5fc8fd591f01190eaee6da8d07821cd2721a099aa",
+            "kernel": "6.12.94-1-39be0b5c3b814bfe0674f7cb55e2d01f",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "qualcommax/ipq50xx": {
+            "sdk": "immortalwrt-sdk-25.12.1-qualcommax-ipq50xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "3440a7449d20082fe6d6e48fa456d1df9a217d4d6bb9df15f0732a367323b3e4",
+            "kernel": "6.12.94-1-6dc88cd23de5d9ac7327128d6f2ef611",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "qualcommax/ipq807x": {
+            "sdk": "immortalwrt-sdk-25.12.1-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "2abfafc35ab11e9291552577e1d415dbd7c306d05083feca732e3c500d03771e",
+            "kernel": "6.12.94-1-c5fe25f940ba9f717df38837c2b69316",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "ramips/mt7621": {
+            "sdk": "immortalwrt-sdk-25.12.1-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "1b673705ec54ed9db4e56521c44c49d4001aeba1ef148bc44cb2c7215406c658",
+            "kernel": "6.12.94-1-6a2bf6a139096c2bbdc3e52f4b809523",
+            "arch": "mipsel_24kc",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "rockchip/armv8": {
+            "sdk": "immortalwrt-sdk-25.12.1-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "5aa940fd577efbc87bccdcedd4ccd0154b14815cde41248c003d1f0e1bea31a5",
+            "kernel": "6.12.94-1-9695dbb0de913313770c73e57b594a48",
+            "arch": "aarch64_generic",
+            "version_code": "r37978-cd0a06bfd3fd"
+          },
+          "x86/64": {
+            "sdk": "immortalwrt-sdk-25.12.1-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "02ad8cfc775001ccae8e9282d19696de54e3ab3963f005737ad61f8698263edd",
+            "kernel": "6.12.94-1-0413601b1c3f0490e17f340fe09229ea",
+            "arch": "x86_64",
+            "version_code": "r37978-cd0a06bfd3fd"
+          }
+        }
+      }
+    }
   }
 }
