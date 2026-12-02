@@ -405,7 +405,8 @@ flowchart LR
   run) and `publish` adds no APK: it re-renders the page. An unknown `before` (new branch, force
   push) means a full run. Schedule and dispatch runs are always full.
 - Failure policy: any failed item fails `build`, so `publish` does not run and Pages is unchanged;
-  the next run retries everything missing.
+  the next run retries everything missing. A build job normally takes 1–3 min; it times out after
+  30 min, so a runner stuck in `apt-get` fails the run instead of holding it for hours.
 - Deploy is decoupled from publishing: it runs on every non-PR run, compares the live
   `pages-state.json` (cache-busting query, `Cache-Control: no-cache`) with `gh-pages` HEAD and
   deploys `git archive gh-pages` if they differ (or `force_deploy`), then polls up to 10 min
