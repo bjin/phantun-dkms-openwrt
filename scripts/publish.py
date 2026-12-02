@@ -4,7 +4,7 @@ retention, re-index, write manifest.json, index.html, phantun-openwrt.pem and pa
 Never deploys or commits.
 
 Artifacts: --artifacts holds one directory per build item, each with item.json (the plan item),
-status (ok|stale|failed) and, when ok, build.json plus the APK (scripts/build-one.sh --out).
+status (ok|failed) and, when ok, build.json plus the APK (scripts/build-one.sh --out).
 """
 
 from __future__ import annotations
@@ -21,21 +21,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import (  # noqa: E402
-    APK_PUBKEY, Fatal, apk_path, entry_key, load_json, log, retention, sha256_file, sort_entries,
+    APK_PUBKEY, MANIFEST_SCHEMA, Fatal, apk_path, entry_key, load_json, log, manifest_entries,
+    retention, sha256_file, sort_entries,
 )
 from webpage import render_index  # noqa: E402
 
 ROOT_FILES = ("index.html", "phantun-openwrt.pem", "manifest.json", "pages-state.json")
 MAX_TREE_BYTES = 500 * 1024 * 1024
-MANIFEST_SCHEMA = 2
-ENTRY_FIELDS = ("channel", "series", "version", "target", "kernel", "arch", "version_code",
+ENTRY_FIELDS = ("distro", "series", "version", "target", "kernel", "arch", "version_code",
                 "phantun_version", "pkg_release", "path", "apk_sha256", "apk_size", "unsigned_sha256",
                 "built_at", "run_url")
-
-
-def key_of_item(it: dict) -> tuple:
-    return (it["channel"], it["version"], it["target"], it["kernel"], it["phantun_version"],
-            int(it["pkg_release"]))
 
 
 def load_artifacts(art_dir: Path) -> dict[str, dict]:
@@ -65,12 +60,12 @@ def checked_apk(art: dict) -> tuple[Path, dict]:
     item, build, d = art["item"], art["build"], art["dir"]
     if build is None:
         raise Fatal(f"{item['id']}: status ok but no build.json")
-    if key_of_item(build["item"]) != key_of_item(item):
+    if entry_key(build["item"]) != entry_key(item):
         raise Fatal(f"{item['id']}: build.json item {build['item']} does not match plan item")
     for k in ("sdk_sha256", "arch", "version_code", "phantun_sha256"):
         if build["item"][k] != item[k]:
             raise Fatal(f"{item['id']}: build.json {k} {build['item'][k]} != plan {item[k]}")
-    rel = apk_path(item["channel"], item["version"], item["target"], item["kernel"],
+    rel = apk_path(item["distro"], item["version"], item["target"], item["kernel"],
                    item["phantun_version"], int(item["pkg_release"]))
     name = rel.rsplit("/", 1)[1]
     if build["apk"] != name:
@@ -81,14 +76,12 @@ def checked_apk(art: dict) -> tuple[Path, dict]:
     if sha256_file(apk) != build["apk_sha256"]:
         raise Fatal(f"{item['id']}: {apk} sha256 does not match build.json")
     entry = {
-        "channel": item["channel"], "series": item.get("series"), "version": item["version"],
+        "distro": item["distro"], "series": item["series"], "version": item["version"],
         "target": item["target"], "kernel": item["kernel"], "arch": item["arch"],
         "version_code": item["version_code"], "phantun_version": item["phantun_version"],
         "pkg_release": int(item["pkg_release"]), "path": rel, "unsigned_sha256": build["apk_sha256"],
         "built_at": build["built_at"], "run_url": build["run_url"],
     }
-    if entry["channel"] != "release":
-        del entry["series"]
     return apk, entry
 
 
@@ -124,7 +117,7 @@ def sign_apk(apk_bin: str, src: Path, dest: Path, signing_key: Path, pubkey: Pat
     """Write src to dest carrying exactly one signature, made with signing_key.
 
     `apk adbsign` recompresses the whole file (the bytes differ when the SDK's zlib differs from
-    ours, e.g. SNAPSHOT) and exits 0 even when it fails, so the result is checked instead: it must
+    ours) and exits 0 even when it fails, so the result is checked instead: it must
     verify with pubkey alone and, without signatures and compression, equal src."""
     with tempfile.TemporaryDirectory() as tmp:
         signed = Path(tmp, "signed.apk")
@@ -179,20 +172,15 @@ def publish(args) -> bool:
     manifest_file = pages / "manifest.json"
     old_state = content_sha256(pages) if (pages / "pages-state.json").exists() else None
     old_manifest = load_json(manifest_file) if manifest_file.exists() else {"entries": []}
-    entries = old_manifest["entries"]
+    entries, discontinued = manifest_entries(old_manifest)
     items = load_json(args.items) if args.items else []
     art_dir = Path(args.artifacts) if args.artifacts else None
     arts = load_artifacts(art_dir) if art_dir and art_dir.is_dir() else {}
 
-    # 1. Release items are all-or-nothing.
-    bad = [it["id"] for it in items
-           if it["channel"] == "release" and arts.get(it["id"], {}).get("status") != "ok"]
+    # 1. All-or-nothing.
+    bad = [it["id"] for it in items if arts.get(it["id"], {}).get("status") != "ok"]
     if bad:
-        raise Fatal(f"release items not ok, refusing to publish: {bad}")
-    for it in items:
-        st = arts.get(it["id"], {}).get("status", "missing")
-        if st != "ok":
-            log(f"skipping {it['id']}: {st}")
+        raise Fatal(f"items not ok, refusing to publish: {bad}")
 
     pubkey = Path(args.pubkey).resolve()
     pubkey_sha256 = sha256_file(pubkey)
@@ -208,10 +196,7 @@ def publish(args) -> bool:
     added: set[tuple] = set()
     by_key = {entry_key(e): e for e in entries}
     for it in items:
-        art = arts.get(it["id"])
-        if not art or art["status"] != "ok":
-            continue
-        apk, entry = checked_apk(art)
+        apk, entry = checked_apk(arts[it["id"]])
         dest = pages / entry["path"]
         dest.parent.mkdir(parents=True, exist_ok=True)
         sign_apk(apk_bin, apk, dest, signing_key, pubkey)
@@ -222,15 +207,16 @@ def publish(args) -> bool:
         log(f"added {entry['path']}")
     entries = list(by_key.values())
 
-    # 3-4. Retention.
+    # 3. Retention.
     kept, deleted = retention(entries, matrix)
+    deleted += [(e, "SNAPSHOT packages are no longer published") for e in discontinued]
     for e, why in deleted:
         (pages / e["path"]).unlink(missing_ok=True)
         changed_dirs.add(str(Path(e["path"]).parent))
         log(f"pruned {e['path']}: {why}")
     entries = sort_entries(kept)
 
-    # 5. Re-sign the kept APKs after a key change.
+    # 4. Re-sign the kept APKs after a key change.
     if resign:
         for e in entries:
             if entry_key(e) in added:
@@ -244,7 +230,7 @@ def publish(args) -> bool:
             e.update(apk_sha256=sha256_file(f), apk_size=f.stat().st_size)
             log(f"re-signed {e['path']}")
 
-    # 6. Remove indexes of emptied dirs, empty dirs; re-index changed dirs.
+    # 5. Remove indexes of emptied dirs, empty dirs; re-index changed dirs.
     live_dirs = {str(Path(e["path"]).parent) for e in entries}
     for d in changed_dirs - live_dirs:
         (pages / d / "packages.adb").unlink(missing_ok=True)
@@ -252,7 +238,7 @@ def publish(args) -> bool:
     for d in sorted(live_dirs if resign else changed_dirs & live_dirs):
         index_dir(apk_bin, pages / d, signing_key, pubkey)
 
-    # 7. Root files.
+    # 6. Root files.
     manifest = {"schema": MANIFEST_SCHEMA, "pubkey_sha256": pubkey_sha256,
                 "entries": [{k: e[k] for k in ENTRY_FIELDS if k in e} for e in entries]}
     manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -261,7 +247,7 @@ def publish(args) -> bool:
     state = content_sha256(pages)
     (pages / "pages-state.json").write_text(json.dumps({"content_sha256": state}, indent=2) + "\n")
 
-    # 8. Sanity.
+    # 7. Sanity.
     files = set(tree_files(pages))
     on_disk = {f for f in files if f.endswith(".apk")}
     in_manifest = {e["path"] for e in entries}

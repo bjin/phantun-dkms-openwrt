@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build kmod-phantun for one plan item with the official OpenWrt SDK (DEVELOPMENT.md, "build-one.sh").
+# Build kmod-phantun for one plan item with the official OpenWrt or ImmortalWrt SDK
+# (DEVELOPMENT.md, "build-one.sh").
 #
 # Usage: scripts/build-one.sh --item-json '<plan item JSON>' --out <dir> [--work <dir>] [--cache <dir>]
-#        scripts/build-one.sh --channel release|snapshot --version <25.12.6|SNAPSHOT> --target <t/s> \
+#        scripts/build-one.sh --distro openwrt|immortalwrt --version <25.12.6> --target <t/s> \
 #            --sdk <file> --sdk-sha256 <hex> --kernel <linux-release-vermagic> --arch <arch> \
 #            --version-code <rNNNNN-hash> --phantun-version <v> --phantun-sha256 <hex> \
 #            --pkg-release <n> --out <dir> [--work <dir>] [--cache <dir>]
@@ -11,16 +12,15 @@
 # --cache optional directory holding (and receiving) the SDK tarball and phantun-dkms source
 #         tarball; files are always re-verified against the pinned sha256.
 #
-# Exit status: 0 success, 3 stale snapshot pin (SDK replaced upstream), anything else failure.
+# Exit status: 0 success, anything else failure.
 set -euo pipefail
 
 die() { echo "build-one: error: $*" >&2; exit 1; }
-stale() { echo "build-one: stale: $*" >&2; exit 3; }
 log() { echo "build-one: $*" >&2; }
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-channel='' version='' target='' sdk='' sdk_sha256='' kernel='' arch='' version_code=''
+distro='' version='' target='' sdk='' sdk_sha256='' kernel='' arch='' version_code=''
 phantun_version='' phantun_sha256='' pkg_release='' out='' work="$PWD/work" cache=''
 
 load_item_json() {
@@ -28,7 +28,7 @@ load_item_json() {
 	assignments=$(python3 - "$1" <<'EOF'
 import json, shlex, sys
 item = json.loads(sys.argv[1])
-fields = {"channel": "channel", "version": "version", "target": "target", "sdk": "sdk",
+fields = {"distro": "distro", "version": "version", "target": "target", "sdk": "sdk",
           "sdk_sha256": "sdk_sha256", "kernel": "kernel", "arch": "arch",
           "version_code": "version_code", "phantun_version": "phantun_version",
           "phantun_sha256": "phantun_sha256", "pkg_release": "pkg_release"}
@@ -44,7 +44,7 @@ EOF
 while [[ $# -gt 0 ]]; do
 	case $1 in
 	--item-json) load_item_json "$2"; shift 2 ;;
-	--channel) channel=$2; shift 2 ;;
+	--distro) distro=$2; shift 2 ;;
 	--version) version=$2; shift 2 ;;
 	--target) target=$2; shift 2 ;;
 	--sdk) sdk=$2; shift 2 ;;
@@ -63,14 +63,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Everything below ends up in URLs, paths, sed expressions or make variables: validate strictly.
-[[ $channel =~ ^(release|snapshot)$ ]] || die "bad --channel '$channel'"
-if [[ $channel == release ]]; then
-	[[ $version =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]] || die "bad release --version '$version'"
-else
-	[[ $version == SNAPSHOT ]] || die "snapshot --version must be SNAPSHOT"
-fi
+[[ $distro =~ ^(openwrt|immortalwrt)$ ]] || die "bad --distro '$distro'"
+[[ $version =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]] || die "bad --version '$version'"
 [[ $target =~ ^[a-z0-9_-]+/[a-z0-9_-]+$ ]] || die "bad --target '$target'"
-[[ $sdk =~ ^openwrt-sdk-[A-Za-z0-9._+-]+\.Linux-x86_64\.tar\.zst$ ]] || die "bad --sdk '$sdk'"
+[[ $sdk =~ ^${distro}-sdk-[A-Za-z0-9._+-]+\.Linux-x86_64\.tar\.zst$ ]] || die "bad --sdk '$sdk'"
 [[ $sdk_sha256 =~ ^[0-9a-f]{64}$ ]] || die "bad --sdk-sha256"
 [[ $kernel =~ ^([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)-([0-9a-f]{32})$ ]] || die "bad --kernel '$kernel'"
 linux_version=${BASH_REMATCH[1]} linux_release=${BASH_REMATCH[2]} vermagic=${BASH_REMATCH[3]}
@@ -84,7 +80,7 @@ linux_version=${BASH_REMATCH[1]} linux_release=${BASH_REMATCH[2]} vermagic=${BAS
 [[ $version_code =~ ^[A-Za-z0-9._+-]+$ ]] || die "bad --version-code '$version_code'"
 
 # Step 1: work dir without spaces, non-root.
-[[ $(id -u) != 0 ]] || die "refusing to run as root (the OpenWrt SDK does not support it)"
+[[ $(id -u) != 0 ]] || die "refusing to run as root (the SDK does not support it)"
 work=$(realpath -m "$work")
 [[ $work != *[[:space:]]* ]] || die "work dir '$work' contains whitespace"
 mkdir -p "$out"
@@ -94,17 +90,19 @@ if [[ -n $cache ]]; then mkdir -p "$cache"; cache=$(realpath "$cache"); fi
 apk_version="$linux_version.$phantun_version-r$pkg_release"
 kernel_dep="kernel=$linux_version~$vermagic-r$linux_release"
 tgt=${target%/*} sub=${target#*/}
-if [[ $channel == release ]]; then
-	bases=("https://downloads.openwrt.org/releases/$version/targets/$target"
-		"https://openwrt.pixeldeck.net/releases/$version/targets/$target"
-		"https://ftp.halifax.rwth-aachen.de/openwrt/releases/$version/targets/$target"
-		"https://ftp.snt.utwente.nl/pub/software/openwrt/releases/$version/targets/$target"
-		"https://archive.openwrt.org/releases/$version/targets/$target")
-else
-	bases=("https://downloads.openwrt.org/snapshots/targets/$target")
-fi
+# Official host first, then mirrors with a global CDN or in the US (close to GitHub runners), then
+# where old releases move. Keep in sync with DISTROS in common.py.
+case $distro in
+openwrt) hosts=(https://downloads.openwrt.org https://openwrt.pixeldeck.net
+	https://mirrors.cicku.me/openwrt https://archive.openwrt.org) ;;
+immortalwrt) hosts=(https://downloads.immortalwrt.org https://immortalwrt.kyarucloud.moe) ;;
+esac
+bases=()
+for host in "${hosts[@]}"; do
+	bases+=("$host/releases/$version/targets/$target")
+done
 started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-log "item $channel $version $target kernel $kernel -> kmod-phantun $apk_version"
+log "item $distro $version $target kernel $kernel -> kmod-phantun $apk_version"
 
 rm -rf "$work"
 mkdir -p "$work"
@@ -170,13 +168,10 @@ else
 		fi
 		log "$base/$sdk: download failed, trying next mirror"
 	done
-	[[ -n $got ]] || { [[ $channel == snapshot ]] && stale "SDK $sdk no longer exists upstream"; die "SDK $sdk not found upstream"; }
+	[[ -n $got ]] || die "SDK $sdk not found upstream"
 	[[ -n $downloaded ]] || die "failed to download SDK $sdk"
 	actual=$(sha256sum "$sdk_tar" | cut -d' ' -f1)
-	if [[ $actual != "$sdk_sha256" ]]; then
-		[[ $channel == snapshot ]] && stale "SDK sha256 $actual != pinned $sdk_sha256 (replaced upstream)"
-		die "SDK sha256 $actual != pinned $sdk_sha256"
-	fi
+	[[ $actual == "$sdk_sha256" ]] || die "SDK sha256 $actual != pinned $sdk_sha256"
 	if [[ -n $cache ]]; then
 		mv "$sdk_tar" "$cache/$sdk"
 		sdk_tar="$cache/$sdk"
@@ -192,10 +187,7 @@ tar --zstd -xf "$sdk_tar" -C "$sdkdir" --strip-components=1
 sdk_vermagic=$(sed -nE 's/^[[:space:]]*LINUX_VERMAGIC:=\$\(if \$\(LINUX_VERMAGIC\),\$\(LINUX_VERMAGIC\),([0-9a-f]{32})\)[[:space:]]*$/\1/p' "$sdkdir/include/kernel.mk")
 [[ $(wc -l <<< "$sdk_vermagic") == 1 ]] || die "multiple LINUX_VERMAGIC fallback lines in include/kernel.mk"
 [[ -n $sdk_vermagic ]] || die "cannot find the LINUX_VERMAGIC fallback hash in include/kernel.mk"
-if [[ $sdk_vermagic != "$vermagic" ]]; then
-	[[ $channel == snapshot ]] && stale "SDK vermagic $sdk_vermagic != pinned $vermagic"
-	die "SDK vermagic $sdk_vermagic != pinned $vermagic"
-fi
+[[ $sdk_vermagic == "$vermagic" ]] || die "SDK vermagic $sdk_vermagic != pinned $vermagic"
 shopt -s nullglob
 linux_dirs=("$sdkdir"/build_dir/target-*/linux-*/linux-[0-9]*)
 shopt -u nullglob
@@ -299,15 +291,15 @@ run_url=
 if [[ -n ${GITHUB_RUN_ID:-} ]]; then
 	run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 fi
-python3 - "$out/build.json" "$channel" "$version" "$target" "$sdk" "$sdk_sha256" "$kernel" "$arch" \
+python3 - "$out/build.json" "$distro" "$version" "$target" "$sdk" "$sdk_sha256" "$kernel" "$arch" \
 	"$version_code" "$phantun_version" "$phantun_sha256" "$pkg_release" "$apk_name" "$apk_version" \
 	"$apk_sha256" "$apk_size" "$ko_sha256" "$started_at" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$run_url" <<'EOF'
 import json, sys
-(path, channel, version, target, sdk, sdk_sha256, kernel, arch, version_code, phantun_version,
+(path, distro, version, target, sdk, sdk_sha256, kernel, arch, version_code, phantun_version,
  phantun_sha256, pkg_release, apk, apk_version, apk_sha256, apk_size, ko_sha256, started_at,
  built_at, run_url) = sys.argv[1:]
 item = {
-    "channel": channel, "version": version, "target": target, "sdk": sdk,
+    "distro": distro, "version": version, "target": target, "sdk": sdk,
     "sdk_sha256": sdk_sha256, "kernel": kernel, "arch": arch, "version_code": version_code,
     "phantun_version": phantun_version, "phantun_sha256": phantun_sha256,
     "pkg_release": int(pkg_release),

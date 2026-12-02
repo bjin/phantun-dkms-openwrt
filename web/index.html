@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Signed apk feeds with the phantun-dkms kernel module for stock OpenWrt firmware (25.12 and later).">
-<title>kmod-phantun feeds for OpenWrt</title>
+<meta name="description" content="Signed apk feeds with the phantun-dkms kernel module for stock OpenWrt and ImmortalWrt firmware (25.12 and later).">
+<title>kmod-phantun feeds for OpenWrt and ImmortalWrt</title>
 <script>
 @SCRIPT@</script>
 <style>
@@ -30,8 +30,7 @@
       <nav class="nav" aria-label="Sections">
         <a href="#setup">Setup</a>
         <a href="#targets">Targets</a>
-        <a href="#releases">Stable</a>
-        <a href="#snapshot">SNAPSHOT</a>
+        <a href="#packages">Packages</a>
       </nav>
       <button id="theme-toggle" class="icon-btn js-only" type="button" aria-label="Switch theme" title="Switch theme">
         <svg class="icon icon-moon"><use href="#i-moon"/></svg>
@@ -43,14 +42,13 @@
 
 <main class="wrap">
   <section class="hero">
-    <h1>kmod-phantun feeds for OpenWrt</h1>
+    <h1>kmod-phantun feeds for OpenWrt and ImmortalWrt</h1>
     <p class="lead">Signed apk feeds with the <a href="https://github.com/bjin/phantun-dkms">phantun-dkms</a>
-    kernel module for stock OpenWrt firmware (25.12 and later). Built by
+    kernel module for stock OpenWrt and ImmortalWrt firmware (stable releases 25.12 and later). Built by
     <a href="https://github.com/bjin/phantun-dkms-openwrt">bjin/phantun-dkms-openwrt</a>.</p>
     <ul class="chips">
 @PHANTUN_CHIPS@
-      <li class="chip">@RELEASE_COUNT@ stable</li>
-      <li class="chip">@SNAPSHOT_COUNT@ SNAPSHOT</li>
+@COUNT_CHIPS@
     </ul>
   </section>
 
@@ -67,14 +65,15 @@
 <pre><code id="setup-code">BASE=https://bjin.github.io/phantun-dkms-openwrt
 uclient-fetch -O /etc/apk/keys/phantun-openwrt.pem "$BASE/phantun-openwrt.pem"
 sha256sum /etc/apk/keys/phantun-openwrt.pem   <span class="comment"># must print @PEM_SHA256@</span>
-sed -nE "s#^.*/((releases|snapshots)/.*/kmods/[^/]+/packages\.adb)\$#$BASE/\1#p" \
+grep -q "^DISTRIB_ID='ImmortalWrt'" /etc/openwrt_release &amp;&amp; BASE=$BASE/immortalwrt
+sed -nE "s#^.*/(releases/.*/kmods/[^/]+/packages\.adb)\$#$BASE/\1#p" \
     /etc/apk/repositories.d/distfeeds.list &gt; /etc/apk/repositories.d/phantun.list
 apk update &amp;&amp; apk add kmod-phantun
 insmod phantun managed_local_ports=51820   <span class="comment"># parameters: see the phantun-dkms README</span></code></pre>
       </div>
       <ul class="notes">
-        <li>The module only installs when the router runs exactly a (version, target, kernel) listed
-        below.</li>
+        <li>The module only installs when the router runs exactly a (distribution, version, target,
+        kernel) listed below.</li>
         <li>After every firmware upgrade, regenerate <code>phantun.list</code> with the same command
         and reinstall.</li>
         <li>Public key sha256: <code class="hash">@PEM_SHA256@</code></li>
@@ -84,8 +83,8 @@ insmod phantun managed_local_ports=51820   <span class="comment"># parameters: s
 
   <section id="targets">
     <h2>Targets</h2>
-    <p class="section-note">Packages are built for these @TARGET_COUNT@ OpenWrt targets.
-    <span class="js-only">Select one to list only its packages below.</span> On the router,
+    <p class="section-note">Packages are built for these @TARGET_COUNT@ targets, for both OpenWrt and
+    ImmortalWrt. <span class="js-only">Select one to list only its packages below.</span> On the router,
     <code class="nowrap">grep DISTRIB_TARGET /etc/openwrt_release</code> prints its target.</p>
     <div id="target-picker" class="target-grid" role="group" aria-label="Show packages for one target">
 @TARGETS@
@@ -99,20 +98,14 @@ insmod phantun managed_local_ports=51820   <span class="comment"># parameters: s
     device and its target.</p>
   </section>
 
-  <section id="releases" data-filtered>
-    <h2>Stable releases <span class="filter-tag" hidden><span class="filter-name"></span> only</span></h2>
+  <section id="packages" data-filtered>
+    <h2>Packages <span class="filter-tag" hidden><span class="filter-name"></span> only</span></h2>
     <p class="section-note">Package versions read
     <code>&lt;kernel version&gt;.&lt;phantun-dkms version&gt;-r&lt;package release&gt;</code>; the
     package release only changes when this repository changes how the same phantun-dkms version is
     packaged.</p>
-@RELEASES@
-    <p class="empty filter-empty" hidden>No stable release package for <span class="filter-name"></span> yet.</p>
-  </section>
-
-  <section id="snapshot" data-filtered>
-    <h2>SNAPSHOT <span class="filter-tag" hidden><span class="filter-name"></span> only</span></h2>
-@SNAPSHOT@
-    <p class="empty filter-empty" hidden>No SNAPSHOT package for <span class="filter-name"></span> yet.</p>
+@PACKAGES@
+    <p class="empty filter-empty" hidden>No package for <span class="filter-name"></span> yet.</p>
   </section>
 </main>
 

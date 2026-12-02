@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""QEMU install/load test of an x86/64 kmod-phantun APK on the stock OpenWrt image.
+"""QEMU install/load test of an x86/64 kmod-phantun APK on the stock OpenWrt or ImmortalWrt image.
 
-Exit status: 0 passed (or skipped: SNAPSHOT image and SDK from different buildbot runs),
-anything else failed. Needs qemu-system-x86_64, openssl, gpgv and python3-pexpect.
+Exit status: 0 passed, anything else failed. Needs qemu-system-x86_64, openssl, gpgv and
+python3-pexpect.
 """
 
 from __future__ import annotations
@@ -22,28 +22,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import (  # noqa: E402
-    KERNEL_RE, BadSignature, Fatal, NotFound, fetch_verified_sums, http_get, log, target_bases,
+    DISTRO, KERNEL_RE, BadSignature, Fatal, NotFound, fetch_verified_sums, http_get, log, series_of,
+    target_bases,
 )
 
 PROMPT = r"root@[^:\r\n]*:[^#\r\n]*# "
 TARGET = "x86/64"
 
 
-def image_name(version: str) -> str:
-    if version == "SNAPSHOT":
-        return "openwrt-x86-64-generic-ext4-combined.img.gz"
-    return f"openwrt-{version}-x86-64-generic-ext4-combined.img.gz"
-
-
-def fetch_image(version: str, dest: Path) -> None:
-    channel = "snapshot" if version == "SNAPSHOT" else "release"
-    name = image_name(version)
+def fetch_image(distro: str, version: str, dest: Path) -> None:
+    name = f"{distro}-{version}-x86-64-generic-ext4-combined.img.gz"
     gz = dest.with_name(name)
     data: bytes | None = None
     last_err: Fatal | None = None
-    for base in target_bases(channel, version, TARGET):
+    for base in target_bases(distro, version, TARGET):
         try:
-            _, sums = fetch_verified_sums(base)
+            _, sums = fetch_verified_sums(distro, series_of(version), base)
         except NotFound:
             continue
         except BadSignature:
@@ -73,8 +67,8 @@ def fetch_image(version: str, dest: Path) -> None:
         data = cand
         break
     if data is None:
-        raise last_err or Fatal(f"no sha256sums for {version} {TARGET}")
-    # OpenWrt appends metadata after the gzip stream; decompress the first member only.
+        raise last_err or Fatal(f"no sha256sums for {DISTRO[distro].title} {version} {TARGET}")
+    # The image carries metadata after the gzip stream; decompress the first member only.
     d = zlib.decompressobj(wbits=31)
     dest.write_bytes(d.decompress(data) + d.flush())
     if not d.eof:
@@ -150,7 +144,7 @@ class Guest:
         self.p.expect(self.pexpect.EOF, timeout=60 * self.timeout_scale)
 
 
-def smoke(args) -> str:
+def smoke(args) -> None:
     m = KERNEL_RE.match(args.kernel)
     if not m:
         raise Fatal(f"bad --kernel {args.kernel!r}")
@@ -163,8 +157,8 @@ def smoke(args) -> str:
     apk_bin = os.path.abspath(apk_bin)
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    image = work / "openwrt.img"
-    fetch_image(args.version, image)
+    image = work / "firmware.img"
+    fetch_image(args.distro, args.version, image)
     kvm = os.access("/dev/kvm", os.R_OK | os.W_OK)
     log(f"KVM: {'yes' if kvm else 'no (TCG, slow)'}")
     with tempfile.TemporaryDirectory(dir=work) as tmp, open(args.log, "w") as logfile:
@@ -176,12 +170,7 @@ def smoke(args) -> str:
             installed = g.must("apk list -I kernel").strip()
             log(f"guest kernel package: {installed}")
             if not re.search(rf"(^|\s){re.escape(want_kernel_pkg)}(\s|$)", installed):
-                msg = f"image runs {installed!r}, the pin expects {want_kernel_pkg}"
-                if args.version == "SNAPSHOT":
-                    g.poweroff()
-                    log(f"skipped (image/SDK mismatch): {msg}")
-                    return "skipped"
-                raise Fatal(msg)
+                raise Fatal(f"image runs {installed!r}, the pin expects {want_kernel_pkg}")
             g.must("mkdir -p /tmp/p && tar -xf /dev/vdb -C /tmp/p")
             g.must("cp /tmp/p/test.pem /etc/apk/keys/")
             g.must("apk add --no-network --repository /tmp/p/repo/packages.adb kmod-phantun", timeout=120)
@@ -209,12 +198,12 @@ def smoke(args) -> str:
         finally:
             if g.p.isalive():
                 g.p.terminate(force=True)
-    return "passed"
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--version", required=True, help="point release (25.12.6) or SNAPSHOT")
+    ap.add_argument("--distro", required=True, choices=sorted(DISTRO), help="whose stock image to boot")
+    ap.add_argument("--version", required=True, help="point release, e.g. 25.12.6")
     ap.add_argument("--kernel", required=True, help="pin kernel identity <ver>-<rel>-<vermagic>")
     ap.add_argument("--apk", required=True, help="kmod-phantun APK to test")
     ap.add_argument("--apk-bin", required=True, help="apk v3 binary (e.g. <sdk>/staging_dir/host/bin/apk)")
@@ -222,12 +211,12 @@ def main() -> int:
     ap.add_argument("--log", required=True, help="serial console transcript")
     args = ap.parse_args()
     try:
-        result = smoke(args)
+        smoke(args)
     except Fatal as e:
         log(f"smoke test FAILED: {e}")
         return 1
-    log(f"smoke test {result}")
-    print(result)
+    log("smoke test passed")
+    print("passed")
     return 0
 
 

@@ -15,22 +15,17 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OPENWRT_KEY = REPO_ROOT / "keys" / "openwrt-8A8BC12F46B836C0F9CDB36F1D53D1877742E911.asc"
-APK_PUBKEY = REPO_ROOT / "keys" / "phantun-openwrt.pem"
-DOWNLOADS = "https://downloads.openwrt.org"
-RELEASE_MIRRORS = (
-    "https://openwrt.pixeldeck.net",
-    "https://ftp.halifax.rwth-aachen.de/openwrt",
-    "https://ftp.snt.utwente.nl/pub/software/openwrt",
-)
-ARCHIVE = "https://archive.openwrt.org"
+KEYS_DIR = REPO_ROOT / "keys"
+OPENWRT_KEY = KEYS_DIR / "openwrt-8A8BC12F46B836C0F9CDB36F1D53D1877742E911.asc"
+APK_PUBKEY = KEYS_DIR / "phantun-openwrt.pem"
 
-SCHEMA = 1
+SCHEMA = 2
+MANIFEST_SCHEMA = 3
 MIN_SERIES = (25, 12)
-SNAPSHOT_RETAIN = 5
 MAX_ITEMS = 256
 
 TARGET_RE = re.compile(r"^[a-z0-9_-]+/[a-z0-9_-]+$")
@@ -39,8 +34,35 @@ POINT_RE = re.compile(r"^\d{2}\.\d{2}\.\d+$")
 KERNEL_RE = re.compile(r"^(\d+\.\d+\.\d+)-(\d+)-([0-9a-f]{32})$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PHANTUN_VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
-SDK_LINE_RE = re.compile(r"^([0-9a-f]{64}) \*(openwrt-sdk-.*\.Linux-x86_64\.tar\.zst)$")
 PIN_FIELDS = ("sdk", "sdk_sha256", "kernel", "arch", "version_code")
+
+
+@dataclass(frozen=True)
+class Distro:
+    """An upstream whose official release SDKs we build with (DEVELOPMENT.md, "Distributions")."""
+
+    name: str  # matrix.json and manifest key; prefix of upstream SDK and image file names
+    title: str
+    feed_prefix: str  # path of its feed below the Pages root
+    # Download roots holding releases/<version>/: the official host first, then mirrors with a
+    # global CDN or in the US (close to GitHub runners). Keep in sync with build-one.sh.
+    hosts: tuple[str, ...]
+    archive: str | None  # where old releases move; never asked for .versions.json
+    # "gpg": sha256sums.asc, signed with OPENWRT_KEY; "usign": sha256sums.sig, signed with the
+    # series' key keys/<name>-<series>-<keyid>.pub.
+    signature: str
+
+
+DISTROS = (
+    Distro("openwrt", "OpenWrt", "",
+           ("https://downloads.openwrt.org", "https://openwrt.pixeldeck.net",
+            "https://mirrors.cicku.me/openwrt"),
+           "https://archive.openwrt.org", "gpg"),
+    Distro("immortalwrt", "ImmortalWrt", "immortalwrt/",
+           ("https://downloads.immortalwrt.org", "https://immortalwrt.kyarucloud.moe"),
+           None, "usign"),
+)
+DISTRO = {d.name: d for d in DISTROS}
 
 
 class Fatal(Exception):
@@ -48,7 +70,7 @@ class Fatal(Exception):
 
 
 class BadSignature(Fatal):
-    """gpgv rejected upstream's sha256sums: never treated as "not uploaded yet"."""
+    """Upstream's sha256sums could not be verified: never treated as "not uploaded yet"."""
 
 
 class NotFound(Exception):
@@ -190,12 +212,7 @@ def series_of(point: str) -> str:
     return ".".join(point.split(".")[:2])
 
 
-def version_code_number(code: str) -> int:
-    m = re.match(r"^r(\d+)", code)
-    return int(m.group(1)) if m else -1
-
-
-# --------------------------------------------------------------------------- GPG
+# --------------------------------------------------------------------------- signatures
 
 
 def dearmor(armored: str) -> bytes:
@@ -228,6 +245,59 @@ def gpg_verify(signature: bytes, data: bytes, what: str) -> None:
             raise BadSignature(f"gpgv failed for {what}:\n{r.stderr}")
 
 
+# DER SubjectPublicKeyInfo header of a raw 32-byte Ed25519 public key.
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+
+
+def usign_key(distro: str, series: str) -> Path | None:
+    """keys/<distro>-<series>-<keyid>.pub, the usign key upstream signs the series' releases with."""
+    keys = sorted(KEYS_DIR.glob(f"{distro}-{series}-*.pub"))
+    if len(keys) > 1:
+        raise Fatal(f"several usign keys for {distro} {series}: {[k.name for k in keys]}")
+    return keys[0] if keys else None
+
+
+def trusts(distro: str, series: str) -> bool:
+    """Whether a key to verify the series' sha256sums is vendored in keys/."""
+    return DISTRO[distro].signature == "gpg" or usign_key(distro, series) is not None
+
+
+def usign_blob(text: str, size: int, what: str) -> bytes:
+    """A usign (signify) file: an "untrusted comment:" line, then base64 of "Ed", the 8-byte key id
+    and size payload bytes (public key 32, signature 64)."""
+    lines = text.strip().splitlines()
+    try:
+        if len(lines) != 2 or not lines[0].startswith("untrusted comment:"):
+            raise ValueError
+        blob = base64.b64decode(lines[1], validate=True)
+    except ValueError:
+        raise BadSignature(f"{what}: malformed usign file") from None
+    if len(blob) != 10 + size or blob[:2] != b"Ed":
+        raise BadSignature(f"{what}: malformed usign file")
+    return blob
+
+
+def usign_verify(key: Path, signature: bytes, data: bytes, what: str) -> None:
+    """Ed25519 check of a usign signature with openssl (the stdlib has no Ed25519)."""
+    pub = usign_blob(key.read_text(), 32, str(key))
+    if key.stem.rsplit("-", 1)[1] != pub[2:10].hex():
+        raise BadSignature(f"{key.name}: file name does not match its key id {pub[2:10].hex()}")
+    sig = usign_blob(signature.decode(errors="replace"), 64, what + ".sig")
+    if sig[2:10] != pub[2:10]:
+        raise BadSignature(f"{what}: signed by usign key {sig[2:10].hex()}, not {key.name}")
+    with tempfile.TemporaryDirectory() as tmp:
+        der, sig_file, dat = Path(tmp, "key.der"), Path(tmp, "sig"), Path(tmp, "data")
+        der.write_bytes(ED25519_SPKI_PREFIX + pub[10:])
+        sig_file.write_bytes(sig[10:])
+        dat.write_bytes(data)
+        r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey",
+                            str(der), "-rawin", "-in", str(dat), "-sigfile", str(sig_file)],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise BadSignature(f"usign signature check failed for {what} ({key.name}):\n"
+                               f"{r.stdout}{r.stderr}")
+
+
 def parse_sha256sums(text: str) -> dict[str, str]:
     out = {}
     for line in text.splitlines():
@@ -240,49 +310,46 @@ def parse_sha256sums(text: str) -> dict[str, str]:
 # --------------------------------------------------------------------------- upstream
 
 
-def target_bases(channel: str, version: str, target: str) -> list[str]:
-    if channel == "release":
-        return [f"{h}/releases/{version}/targets/{target}/"
-                for h in (DOWNLOADS, *RELEASE_MIRRORS, ARCHIVE)]
-    return [f"{DOWNLOADS}/snapshots/targets/{target}/"]
+def release_roots(distro: str) -> list[str]:
+    """Hosts holding releases/<version>/, in the order they are tried."""
+    d = DISTRO[distro]
+    return [*d.hosts, *([d.archive] if d.archive else [])]
 
 
-def fetch_verified_sums(base: str) -> tuple[str, dict[str, str]]:
-    sums_raw = http_get(base + "sha256sums")
-    asc = http_get(base + "sha256sums.asc")
-    gpg_verify(asc, sums_raw, base + "sha256sums")
+def target_bases(distro: str, version: str, target: str) -> list[str]:
+    return [f"{h}/releases/{version}/targets/{target}/" for h in release_roots(distro)]
+
+
+def fetch_verified_sums(distro: str, series: str, base: str) -> tuple[str, dict[str, str]]:
+    what = base + "sha256sums"
+    sums_raw = http_get(what)
+    if DISTRO[distro].signature == "gpg":
+        gpg_verify(http_get(what + ".asc"), sums_raw, what)
+    else:
+        key = usign_key(distro, series)
+        if key is None:
+            raise BadSignature(f"{what}: no keys/{distro}-{series}-<keyid>.pub to verify it with")
+        usign_verify(key, http_get(what + ".sig"), sums_raw, what)
     text = sums_raw.decode()
     return text, parse_sha256sums(text)
 
 
 class Upstream:
-    """Fetches pins from downloads.openwrt.org (archive.openwrt.org fallback), cached per process."""
+    """Fetches release pins from the distributions' download hosts, cached per process."""
 
     def __init__(self) -> None:
         self._pins: dict[tuple[str, str, str], dict | None] = {}
 
-    def pin(self, channel: str, version: str, target: str) -> dict | None:
-        key = (channel, version, target)
+    def pin(self, distro: str, version: str, target: str) -> dict | None:
+        key = (distro, version, target)
         if key not in self._pins:
-            self._pins[key] = self._fetch_pin(channel, version, target)
+            self._pins[key] = self._fetch_pin(DISTRO[distro], version, target)
         return copy.deepcopy(self._pins[key])
 
-    def _fetch_pin(self, channel: str, version: str, target: str) -> dict | None:
-        tries = 3 if channel == "snapshot" else 1
-        for attempt in range(1, tries + 1):
-            try:
-                return self._fetch_pin_once(channel, version, target)
-            except Inconsistent as e:
-                if attempt == tries:
-                    raise Fatal(str(e)) from None
-                log(f"{e}; snapshot upload in progress? retry {attempt}/{tries - 1} in 60s")
-                time.sleep(60)
-        raise AssertionError("unreachable")
-
-    def _fetch_pin_once(self, channel: str, version: str, target: str) -> dict | None:
-        what = f"{version} {target}"
+    def _fetch_pin(self, d: Distro, version: str, target: str) -> dict | None:
+        what = f"{d.title} {version} {target}"
         last_err: Fatal | None = None
-        for base in target_bases(channel, version, target):
+        for base in target_bases(d.name, version, target):
             try:
                 profiles_raw = http_get(base + "profiles.json")
             except NotFound:
@@ -292,9 +359,12 @@ class Upstream:
                 log(f"{what}: {e}; trying next mirror")
                 continue
             try:
-                return self._fetch_pin_from(base, channel, version, target, profiles_raw)
-            except (BadSignature, Inconsistent):
+                return self._fetch_pin_from(d, base, version, target, profiles_raw)
+            except BadSignature:
                 raise
+            except Inconsistent as e:
+                # Mirrors lag the official host; the next run checks again.
+                raise Fatal(str(e)) from None
             except (NotFound, Fatal) as e:
                 last_err = e if isinstance(e, Fatal) else Fatal(f"GET {e}: 404")
                 log(f"{what}: {last_err}; trying next mirror")
@@ -303,19 +373,17 @@ class Upstream:
         log(f"{what}: profiles.json 404 -> target absent")
         return None
 
-    def _fetch_pin_from(self, base: str, channel: str, version: str, target: str,
+    def _fetch_pin_from(self, d: Distro, base: str, version: str, target: str,
                         profiles_raw: bytes) -> dict:
-        what = f"{version} {target}"
-        _, sums = fetch_verified_sums(base)
+        what = f"{d.title} {version} {target}"
+        _, sums = fetch_verified_sums(d.name, series_of(version), base)
         sdk_lines = [(h, n) for n, h in sums.items()
-                     if SDK_LINE_RE.match(f"{h} *{n}") and "/" not in n]
+                     if re.fullmatch(rf"{d.name}-sdk-[^/]+\.Linux-x86_64\.tar\.zst", n)]
         if len(sdk_lines) != 1:
             raise Fatal(f"{what}: expected exactly one SDK in {base}sha256sums, found {len(sdk_lines)}")
         sdk_sha, sdk = sdk_lines[0]
         got = hashlib.sha256(profiles_raw).hexdigest()
         profiles_signed = sums.get("profiles.json") == got
-        if not profiles_signed and channel != "release":
-            raise Inconsistent(f"{what}: profiles.json sha256 {got} does not match verified sha256sums")
         p = json.loads(profiles_raw)
         lk = p["linux_kernel"]
         kernel = f"{lk['version']}-{lk['release']}-{lk['vermagic']}"
@@ -323,8 +391,7 @@ class Upstream:
             raise Fatal(f"{what}: malformed kernel identity {kernel!r}")
         if p.get("target") != target:
             raise Fatal(f"{what}: profiles.json target is {p.get('target')!r}")
-        want_version = version if channel == "release" else "SNAPSHOT"
-        if p.get("version_number") != want_version:
+        if p.get("version_number") != version:
             raise Inconsistent(f"{what}: profiles.json version_number is {p.get('version_number')!r}")
         arch, version_code = p.get("arch_packages"), p.get("version_code")
         if not arch or not version_code:
@@ -335,13 +402,13 @@ class Upstream:
         if not http_exists(base + adb):
             raise Inconsistent(f"{what}: {base}{adb} missing")
         # Upstream uploads release metadata and SDKs separately; a pin whose SDK is not there yet
-        # would fail its release build and so block the whole run's publish.
-        if channel == "release" and not http_exists(base + sdk):
+        # would fail its build and so block the whole run's publish.
+        if not http_exists(base + sdk):
             raise Inconsistent(f"{what}: {base}{sdk} not uploaded yet")
         if not profiles_signed:
-            # Upstream rewrote a release's profiles.json without re-signing sha256sums (25.12.6
-            # qualcommax/ipq50xx, 2026-10-20). Accept it only when the signed files confirm its
-            # kernel identity and version_code; its arch is checked by build-one.sh against the
+            # Upstream rewrote a release's profiles.json without re-signing sha256sums (OpenWrt
+            # 25.12.6 qualcommax/ipq50xx, 2026-10-20). Accept it only when the signed files confirm
+            # its kernel identity and version_code; its arch is checked by build-one.sh against the
             # APK that the verified SDK builds.
             kmods = sorted({n.split("/")[1] for n in sums if re.fullmatch(r"kmods/[^/]+/packages\.adb", n)})
             buildinfo = http_get(base + "version.buildinfo")
@@ -360,12 +427,12 @@ class Upstream:
 
 
 class Inconsistent(Exception):
-    """Upstream files disagree (upload in progress)."""
+    """Upstream files disagree or are missing (upload in progress)."""
 
 
-def fetch_versions() -> dict:
+def fetch_versions(distro: str) -> dict:
     last_err: Fatal | None = None
-    for host in (DOWNLOADS, *RELEASE_MIRRORS):
+    for host in DISTRO[distro].hosts:
         try:
             return json.loads(http_get(f"{host}/.versions.json"))
         except (NotFound, Fatal) as e:
@@ -375,10 +442,10 @@ def fetch_versions() -> dict:
     raise last_err
 
 
-def fetch_release_targets(version: str) -> set[str] | None:
+def fetch_release_targets(distro: str, version: str) -> set[str] | None:
     """Targets listed in the release's .targets.json; None if not (yet) published."""
     last_err: Fatal | None = None
-    for host in (DOWNLOADS, *RELEASE_MIRRORS, ARCHIVE):
+    for host in release_roots(distro):
         try:
             return set(json.loads(http_get(f"{host}/releases/{version}/.targets.json")))
         except NotFound:
@@ -412,30 +479,31 @@ def canonical_pin(pin: dict | None) -> dict | None:
 
 
 def canonical_matrix(m: dict) -> dict:
-    out = _ordered(m, ("schema", "phantun", "policy", "targets", "snapshot_exclude",
-                       "releases", "snapshot"))
+    out = _ordered(m, ("schema", "phantun", "policy", "targets", "releases"))
     if isinstance(m.get("phantun"), dict):
         out["phantun"] = _ordered(m["phantun"], ("version", "tarball_sha256", "pkg_release", "hold"))
     if isinstance(m.get("policy"), dict):
-        out["policy"] = _ordered(m["policy"], ("hold_openwrt", "build_point_releases",
-                                               "retain_point_releases", "snapshot"))
+        out["policy"] = _ordered(m["policy"], ("hold_releases", "build_point_releases",
+                                               "retain_point_releases"))
     if isinstance(m.get("releases"), dict):
-        rel = {}
-        for s in sorted(m["releases"], key=_safe_version_key, reverse=True):
-            points = m["releases"][s]
-            if isinstance(points, dict):
-                rel[s] = {}
-                for p in sorted(points, key=_safe_version_key, reverse=True):
-                    pins = points[p]
-                    rel[s][p] = ({t: canonical_pin(pins[t]) if isinstance(pins[t], dict) else pins[t]
-                                  for t in sorted(pins)} if isinstance(pins, dict) else pins)
-            else:
-                rel[s] = points
-        out["releases"] = rel
-    if isinstance(m.get("snapshot"), dict):
-        out["snapshot"] = {t: canonical_pin(v) if isinstance(v, dict) else v
-                           for t, v in sorted(m["snapshot"].items())}
+        out["releases"] = {d: _canonical_series(series) if isinstance(series, dict) else series
+                           for d, series in _ordered(m["releases"], tuple(DISTRO)).items()}
     return out
+
+
+def _canonical_series(series: dict) -> dict:
+    rel = {}
+    for s in sorted(series, key=_safe_version_key, reverse=True):
+        points = series[s]
+        if isinstance(points, dict):
+            rel[s] = {}
+            for p in sorted(points, key=_safe_version_key, reverse=True):
+                pins = points[p]
+                rel[s][p] = ({t: canonical_pin(pins[t]) if isinstance(pins[t], dict) else pins[t]
+                              for t in sorted(pins)} if isinstance(pins, dict) else pins)
+        else:
+            rel[s] = points
+    return rel
 
 
 def _safe_version_key(v: str) -> tuple:
@@ -459,14 +527,13 @@ def pin_equal(a: dict | None, b: dict | None) -> bool:
 
 
 def entry_key(e: dict) -> tuple:
-    return (e["channel"], e["version"], e["target"], e["kernel"], e["phantun_version"],
+    """Identity of a manifest entry or plan item."""
+    return (e["distro"], e["version"], e["target"], e["kernel"], e["phantun_version"],
             int(e["pkg_release"]))
 
 
-def kmods_dir(channel: str, version: str, target: str, kernel: str) -> str:
-    if channel == "release":
-        return f"releases/{version}/targets/{target}/kmods/{kernel}"
-    return f"snapshots/targets/{target}/kmods/{kernel}"
+def kmods_dir(distro: str, version: str, target: str, kernel: str) -> str:
+    return f"{DISTRO[distro].feed_prefix}releases/{version}/targets/{target}/kmods/{kernel}"
 
 
 def apk_version(kernel: str, phantun_version: str, pkg_release: int) -> str:
@@ -477,71 +544,60 @@ def apk_version(kernel: str, phantun_version: str, pkg_release: int) -> str:
     return f"{linux_version}.{phantun_version}-r{pkg_release}"
 
 
-def apk_path(channel: str, version: str, target: str, kernel: str, phantun_version: str,
+def apk_path(distro: str, version: str, target: str, kernel: str, phantun_version: str,
              pkg_release: int) -> str:
-    return (f"{kmods_dir(channel, version, target, kernel)}/"
+    return (f"{kmods_dir(distro, version, target, kernel)}/"
             f"kmod-phantun-{apk_version(kernel, phantun_version, pkg_release)}.apk")
 
 
+def manifest_entries(manifest: dict) -> tuple[list[dict], list[dict]]:
+    """(entries, discontinued) of a published manifest.json. Schema 2 (OpenWrt only, with SNAPSHOT)
+    has "channel" instead of "distro": its release entries are OpenWrt's, its SNAPSHOT entries are
+    returned as discontinued, for publish.py to delete."""
+    entries = manifest.get("entries", [])
+    if manifest.get("schema") != 2:
+        return entries, []
+    kept = [{"distro": "openwrt", **{k: v for k, v in e.items() if k != "channel"}}
+            for e in entries if e["channel"] == "release"]
+    return kept, [e for e in entries if e["channel"] != "release"]
+
+
 def retention(entries: list[dict], matrix: dict) -> tuple[list[dict], list[tuple[dict, str]]]:
-    """Feed retention (DEVELOPMENT.md, "Retention"). Returns (kept, [(deleted entry, reason)])."""
+    """Feed retention (DEVELOPMENT.md, "publish.py"). Returns (kept, [(deleted entry, reason)])."""
     ph = (matrix["phantun"]["version"], int(matrix["phantun"]["pkg_release"]))
     targets = set(matrix["targets"])
-    policy = matrix["policy"]
+    retain = matrix["policy"]["retain_point_releases"]
     kept: list[dict] = []
     deleted: list[tuple[dict, str]] = []
 
-    releases = [e for e in entries if e["channel"] == "release"]
-    snapshots = [e for e in entries if e["channel"] == "snapshot"]
-
     survivors = []
-    for e in releases:
+    for e in entries:
         if (e["phantun_version"], int(e["pkg_release"])) != ph:
             deleted.append((e, "phantun version/pkg_release differs from matrix"))
-        elif e["series"] not in matrix["releases"]:
-            deleted.append((e, f"series {e['series']} no longer tracked"))
+        elif e["series"] not in matrix["releases"][e["distro"]]:
+            deleted.append((e, f"{DISTRO[e['distro']].title} series {e['series']} no longer tracked"))
         elif e["target"] not in targets:
             deleted.append((e, "target no longer listed"))
         else:
             survivors.append(e)
-    by_series: dict[str, set[str]] = {}
+    by_series: dict[tuple[str, str], set[str]] = {}
     for e in survivors:
-        by_series.setdefault(e["series"], set()).add(e["version"])
+        by_series.setdefault((e["distro"], e["series"]), set()).add(e["version"])
     keep_points = set()
-    for points in by_series.values():
-        newest = sorted(points, key=version_key, reverse=True)[:policy["retain_point_releases"]]
-        keep_points.update(newest)
+    for (d, _), points in by_series.items():
+        keep_points.update((d, p) for p in sorted(points, key=version_key, reverse=True)[:retain])
     for e in survivors:
-        if e["version"] in keep_points:
+        if (e["distro"], e["version"]) in keep_points:
             kept.append(e)
         else:
-            deleted.append((e, f"point release {e['version']} beyond the newest "
-                               f"{policy['retain_point_releases']} in the feed"))
-
-    if not policy["snapshot"]:
-        deleted.extend((e, "policy.snapshot is false") for e in snapshots)
-    else:
-        per_target: dict[str, list[dict]] = {}
-        for e in snapshots:
-            if e["target"] not in targets:
-                deleted.append((e, "target no longer listed"))
-            elif (e["phantun_version"], int(e["pkg_release"])) != ph:
-                deleted.append((e, "phantun version/pkg_release differs from matrix"))
-            else:
-                per_target.setdefault(e["target"], []).append(e)
-        for es in per_target.values():
-            es.sort(key=lambda e: (version_code_number(e["version_code"]), e["kernel"]), reverse=True)
-            kept.extend(es[:SNAPSHOT_RETAIN])
-            deleted.extend((e, f"older than the newest {SNAPSHOT_RETAIN} snapshot identities")
-                           for e in es[SNAPSHOT_RETAIN:])
+            deleted.append((e, f"point release {e['version']} beyond the newest {retain} in the feed"))
     return kept, deleted
 
 
 def sort_entries(entries: list[dict]) -> list[dict]:
-    def key(e):
-        return (e["channel"], _safe_version_key(e["version"]), e["target"],
-                version_code_number(e["version_code"]), e["kernel"])
-    return sorted(entries, key=key)
+    order = {d.name: i for i, d in enumerate(DISTROS)}
+    return sorted(entries, key=lambda e: (order[e["distro"]], version_key(e["version"]), e["target"],
+                                          e["kernel"]))
 
 
 def write_github_output(pairs: dict[str, str]) -> None:

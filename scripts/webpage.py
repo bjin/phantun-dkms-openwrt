@@ -21,7 +21,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from common import APK_PUBKEY, REPO_ROOT, Fatal, load_json, log, sha256_file  # noqa: E402
+from common import (  # noqa: E402
+    APK_PUBKEY, DISTROS, REPO_ROOT, Fatal, load_json, log, manifest_entries, sha256_file,
+)
 
 WEB_DIR = REPO_ROOT / "web"
 PLACEHOLDER_RE = re.compile(r"@([A-Z][A-Z0-9_]*)@")
@@ -29,13 +31,13 @@ TABLE_HEAD = ("<thead><tr><th>Target / arch</th><th>Kernel</th><th>Revision</th>
               "<th>Package</th><th>Index</th></tr></thead>")
 
 
-def row(e: dict, more: bool) -> str:
+def row(e: dict) -> str:
     esc = html.escape
     kernel_version, _, vermagic = e["kernel"].rpartition("-")
     kdir, apk = e["path"].rsplit("/", 1)
     apk_version = apk.removeprefix("kmod-phantun-").removesuffix(".apk")
-    return (f'<tr data-target="{esc(e["target"])}"' + (' class="more">' if more else ">")
-            + f'<td class="target">{esc(e["target"])}<span class="arch">{esc(e["arch"])}</span></td>'
+    return (f'<tr data-target="{esc(e["target"])}">'
+            f'<td class="target">{esc(e["target"])}<span class="arch">{esc(e["arch"])}</span></td>'
             f'<td data-label="Kernel"><div class="kernel">{esc(kernel_version)}'
             f'<span class="vermagic">-{esc(vermagic)}</span></div></td>'
             f'<td data-label="Revision"><span class="mono">{esc(e["version_code"])}</span></td>'
@@ -45,16 +47,11 @@ def row(e: dict, more: bool) -> str:
             "</tr>")
 
 
-def table(entries: list[dict]) -> str:
-    """Entries in display order; further rows of the same target are marked to group them."""
-    rows = "\n".join(row(e, i > 0 and e["target"] == entries[i - 1]["target"])
-                     for i, e in enumerate(entries))
-    return f'<div class="table-card"><table>\n{TABLE_HEAD}\n<tbody>\n{rows}\n</tbody>\n</table></div>'
-
-
 def pkg_group(heading: str, entries: list[dict]) -> str:
     """A unit the target filter hides when none of its rows match."""
-    return f'<div class="pkg-group">\n{heading}{table(entries)}\n</div>'
+    rows = "\n".join(row(e) for e in entries)
+    return (f'<div class="pkg-group">\n{heading}<div class="table-card"><table>\n{TABLE_HEAD}\n'
+            f'<tbody>\n{rows}\n</tbody>\n</table></div>\n</div>')
 
 
 def group(entries: list[dict], key: str) -> list[list[dict]]:
@@ -79,18 +76,17 @@ def target_tile(target: str, arch: str | None) -> str:
 
 
 def render_index(entries: list[dict], pem_sha256: str, targets: list[str]) -> str:
-    """entries in sort_entries order (version, target, version_code ascending), as in manifest.json;
+    """entries in sort_entries order (distro, version, target ascending), as in manifest.json;
     targets is matrix.json's list."""
     esc = html.escape
-    rel = [e for e in entries if e["channel"] == "release"]
-    snap = [e for e in entries if e["channel"] == "snapshot"]
-    none = '<p class="empty">None.</p>'
-    releases = "\n".join(  # newest point release first
-        pkg_group(f'<h3>OpenWrt {esc(es[0]["version"])} '
-                  f'<span class="count">{plural(len(es), "package")}</span></h3>\n', es)
-        for es in reversed(group(rel, "version"))) or none
-    # Targets in order, each target's newest kernel first.
-    snapshot = pkg_group("", [e for es in group(snap, "target") for e in reversed(es)]) if snap else none
+    groups, counts = [], []
+    for d in DISTROS:
+        es = [e for e in entries if e["distro"] == d.name]
+        counts.append(f'      <li class="chip">{plural(len(es), d.title + " package")}</li>')
+        groups += [  # newest point release first
+            pkg_group(f'<h3>{esc(d.title)} {esc(g[0]["version"])} '
+                      f'<span class="count">{plural(len(g), "package")}</span></h3>\n', g)
+            for g in reversed(group(es, "version"))]
     arch = {e["target"]: e["arch"] for e in entries}
     phantun = sorted({(e["phantun_version"], e["pkg_release"]) for e in entries})
     chips = "\n".join(
@@ -100,13 +96,11 @@ def render_index(entries: list[dict], pem_sha256: str, targets: list[str]) -> st
         "STYLE": (WEB_DIR / "style.css").read_text(encoding="utf-8"),
         "SCRIPT": (WEB_DIR / "script.js").read_text(encoding="utf-8"),
         "PHANTUN_CHIPS": chips,
-        "RELEASE_COUNT": str(len(rel)),
-        "SNAPSHOT_COUNT": str(len(snap)),
+        "COUNT_CHIPS": "\n".join(counts),
         "PEM_SHA256": esc(pem_sha256),
         "TARGET_COUNT": str(len(targets)),
         "TARGETS": "\n".join(target_tile(t, arch.get(t)) for t in targets),
-        "RELEASES": releases,
-        "SNAPSHOT": snapshot,
+        "PACKAGES": "\n".join(groups) or '<p class="empty">None.</p>',
     }
     used = set()
 
@@ -131,7 +125,7 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="where to write index.html")
     args = ap.parse_args()
     try:
-        page = render_index(load_json(args.manifest).get("entries", []), sha256_file(Path(args.pubkey)),
+        page = render_index(manifest_entries(load_json(args.manifest))[0], sha256_file(Path(args.pubkey)),
                             load_json(args.matrix)["targets"])
     except Fatal as e:
         log(f"error: {e}")

@@ -12,31 +12,38 @@ import os
 import subprocess
 import sys
 import tarfile
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import (  # noqa: E402
-    APK_PUBKEY, KERNEL_RE, MAX_ITEMS, MIN_SERIES, PHANTUN_VERSION_RE, PIN_FIELDS, POINT_RE,
-    REPO_ROOT, SCHEMA, SERIES_RE, SHA256_RE, TARGET_RE, BadSignature, Fatal, NotFound, Upstream,
-    dump_matrix, entry_key, fetch_release_targets, fetch_versions, http_get, load_json, log, notice,
-    pin_equal, retention, series_of, sha256_file, version_key, write_github_output,
+    APK_PUBKEY, DISTRO, DISTROS, KERNEL_RE, MAX_ITEMS, MIN_SERIES, PHANTUN_VERSION_RE, PIN_FIELDS,
+    POINT_RE, REPO_ROOT, SCHEMA, SERIES_RE, SHA256_RE, TARGET_RE, BadSignature, Fatal, NotFound,
+    Upstream, dump_matrix, entry_key, fetch_release_targets, fetch_versions, http_get, load_json,
+    log, manifest_entries, notice, pin_equal, retention, series_of, sha256_file, trusts,
+    version_key, write_github_output,
 )
 from webpage import render_index  # noqa: E402
 
 DEFAULT_MATRIX = REPO_ROOT / "matrix.json"
-TOP_KEYS = {"schema", "phantun", "policy", "targets", "snapshot_exclude", "releases", "snapshot"}
+TOP_KEYS = {"schema", "phantun", "policy", "targets", "releases"}
 PHANTUN_KEYS = {"version", "tarball_sha256", "pkg_release", "hold"}
-POLICY_KEYS = {"hold_openwrt", "build_point_releases", "retain_point_releases", "snapshot"}
+POLICY_KEYS = {"hold_releases", "build_point_releases", "retain_point_releases"}
 PHANTUN_REPO = "bjin/phantun-dkms"
 RECIPE_FILES = ("openwrt/phantun/Makefile.in", "scripts/build-one.sh")
 SMOKE_TARGET = "x86/64"
-PR_SNAPSHOT_TARGETS = ("mediatek/filogic", "x86/64")
 
 
 def is_int(v) -> bool:
     return type(v) is int
+
+
+def all_points(m: dict):
+    """(distro, series, point release, pins) for every listed point release."""
+    for d, series in m["releases"].items():
+        for s, points in series.items():
+            for p, pins in points.items():
+                yield d, s, p, pins
 
 
 # --------------------------------------------------------------------------- validation
@@ -72,9 +79,8 @@ def structure_errors(m) -> list[str]:
     if not isinstance(pol, dict) or pol.keys() != POLICY_KEYS:
         errs.append(f"policy must have exactly the keys {sorted(POLICY_KEYS)}")
     else:
-        for k in ("hold_openwrt", "snapshot"):
-            if not isinstance(pol[k], bool):
-                errs.append(f"policy.{k} must be a boolean")
+        if not isinstance(pol["hold_releases"], bool):
+            errs.append("policy.hold_releases must be a boolean")
         b, r = pol["build_point_releases"], pol["retain_point_releases"]
         if not is_int(b) or not 1 <= b <= 5:
             errs.append("policy.build_point_releases must be an integer 1..5")
@@ -84,52 +90,42 @@ def structure_errors(m) -> list[str]:
     targets = m["targets"]
     if not isinstance(targets, list) or not all(isinstance(t, str) for t in targets):
         errs.append("targets must be a list of strings")
-        targets = []
     else:
         for t in targets:
             if not TARGET_RE.match(t):
                 errs.append(f"target {t!r} does not match {TARGET_RE.pattern}")
         if targets != sorted(set(targets)):
             errs.append("targets must be sorted and unique")
-    excl = m["snapshot_exclude"]
-    if not isinstance(excl, list) or not all(isinstance(t, str) for t in excl):
-        errs.append("snapshot_exclude must be a list of strings")
-    else:
-        if excl != sorted(set(excl)):
-            errs.append("snapshot_exclude must be sorted and unique")
-        if extra := set(excl) - set(targets):
-            errs.append(f"snapshot_exclude entries not in targets: {sorted(extra)}")
 
     rel = m["releases"]
-    if not isinstance(rel, dict):
-        errs.append("releases must be an object")
-    else:
-        for s, points in rel.items():
+    if not isinstance(rel, dict) or rel.keys() != DISTRO.keys():
+        errs.append(f"releases must be an object with exactly the keys {sorted(DISTRO)}")
+        return errs
+    for d, series in rel.items():
+        if not isinstance(series, dict):
+            errs.append(f"releases.{d} must be an object")
+            continue
+        for s, points in series.items():
             if not SERIES_RE.match(s) or version_key(s) < MIN_SERIES:
-                errs.append(f"series {s!r} must match {SERIES_RE.pattern} and be >= 25.12")
+                errs.append(f"releases.{d}: series {s!r} must match {SERIES_RE.pattern} and be >= 25.12")
                 continue
             if not isinstance(points, dict):
-                errs.append(f"releases.{s} must be an object")
+                errs.append(f"releases.{d}.{s} must be an object")
                 continue
             for p, pins in points.items():
                 if not POINT_RE.match(p) or series_of(p) != s:
-                    errs.append(f"point release {p!r} must match {POINT_RE.pattern} and belong to {s}")
+                    errs.append(f"releases.{d}.{s}: point release {p!r} must match "
+                                f"{POINT_RE.pattern} and belong to {s}")
                     continue
                 if not isinstance(pins, dict):
-                    errs.append(f"releases.{s}.{p} must be an object")
+                    errs.append(f"releases.{d}.{s}.{p} must be an object")
                     continue
                 for t, pin in pins.items():
-                    errs.extend(pin_errors(f"releases.{s}.{p}", t, pin))
-    snap = m["snapshot"]
-    if not isinstance(snap, dict):
-        errs.append("snapshot must be an object")
-    else:
-        for t, pin in snap.items():
-            errs.extend(pin_errors("snapshot", t, pin))
+                    errs.extend(pin_errors(d, f"releases.{d}.{s}.{p}", t, pin))
     return errs
 
 
-def pin_errors(where: str, target, pin) -> list[str]:
+def pin_errors(distro: str, where: str, target, pin) -> list[str]:
     errs = []
     if not TARGET_RE.match(target):
         errs.append(f"{where}: pin key {target!r} is not a target")
@@ -141,6 +137,8 @@ def pin_errors(where: str, target, pin) -> list[str]:
         v = pin.get(k)
         if not isinstance(v, str) or not v:
             errs.append(f"{where}.{target}.{k} missing or empty")
+    if isinstance(pin.get("sdk"), str) and not pin["sdk"].startswith(f"{distro}-sdk-"):
+        errs.append(f"{where}.{target}.sdk {pin['sdk']!r} is not a {distro} SDK")
     if isinstance(pin.get("kernel"), str) and not KERNEL_RE.match(pin["kernel"]):
         errs.append(f"{where}.{target}.kernel {pin['kernel']!r} does not match {KERNEL_RE.pattern}")
     if isinstance(pin.get("sdk_sha256"), str) and not SHA256_RE.match(pin["sdk_sha256"]):
@@ -149,8 +147,7 @@ def pin_errors(where: str, target, pin) -> list[str]:
 
 
 def item_count(m: dict) -> int:
-    points = sum(len(p) for p in m["releases"].values())
-    return len(m["targets"]) * points + len(m["snapshot"])
+    return len(m["targets"]) * sum(1 for _ in all_points(m))
 
 
 def shape_errors(m: dict) -> list[str]:
@@ -158,23 +155,16 @@ def shape_errors(m: dict) -> list[str]:
     errs = []
     targets = set(m["targets"])
     n = m["policy"]["build_point_releases"]
-    for s, points in m["releases"].items():
-        if len(points) > n:
-            errs.append(f"series {s} lists {len(points)} point releases > build_point_releases {n}")
-        for p, pins in points.items():
-            if missing := targets - pins.keys():
-                errs.append(f"{p}: no pin for {sorted(missing)}")
-            if extra := pins.keys() - targets:
-                errs.append(f"{p}: pins for unlisted targets {sorted(extra)}")
-    snap = m["snapshot"]
-    if m["policy"]["snapshot"]:
-        want = targets - set(m["snapshot_exclude"])
-        if missing := want - snap.keys():
-            errs.append(f"snapshot: no pin for {sorted(missing)}")
-        if extra := snap.keys() - want:
-            errs.append(f"snapshot: pins for unlisted/excluded targets {sorted(extra)}")
-    elif snap:
-        errs.append("snapshot must be {} when policy.snapshot is false")
+    for d, series in m["releases"].items():
+        for s, points in series.items():
+            if len(points) > n:
+                errs.append(f"{DISTRO[d].title} {s} lists {len(points)} point releases > "
+                            f"build_point_releases {n}")
+    for d, _, p, pins in all_points(m):
+        if missing := targets - pins.keys():
+            errs.append(f"{DISTRO[d].title} {p}: no pin for {sorted(missing)}")
+        if extra := pins.keys() - targets:
+            errs.append(f"{DISTRO[d].title} {p}: pins for unlisted targets {sorted(extra)}")
     if (c := item_count(m)) > MAX_ITEMS:
         errs.append(f"build matrix size {c} > {MAX_ITEMS}")
     return errs
@@ -182,15 +172,14 @@ def shape_errors(m: dict) -> list[str]:
 
 def upstream_errors(m: dict, up: Upstream) -> list[str]:
     errs = []
-    for points in m["releases"].values():
-        for p, pins in points.items():
-            for t, pin in pins.items():
-                if pin is None:
-                    continue  # absent when pinned; fill/bump pin it if upstream adds it later
-                live = up.pin("release", p, t)
-                if not pin_equal(pin, live):
-                    errs.append(f"release pin {p} {t} differs from upstream (re-spin?): "
-                                f"stored {pin} upstream {live}")
+    for d, _, p, pins in all_points(m):
+        for t, pin in pins.items():
+            if pin is None:
+                continue  # absent when pinned; fill/bump pin it if upstream adds it later
+            live = up.pin(d, p, t)
+            if not pin_equal(pin, live):
+                errs.append(f"{DISTRO[d].title} pin {p} {t} differs from upstream (re-spin?): "
+                            f"stored {pin} upstream {live}")
     return errs
 
 
@@ -221,54 +210,37 @@ class Changes(list):
 def apply_local_policy(m: dict, ch: Changes) -> None:
     targets = set(m["targets"])
     n = m["policy"]["build_point_releases"]
-    for s, points in m["releases"].items():
-        for p in sorted(points, key=version_key, reverse=True)[n:]:
-            del points[p]
-            ch.add(f"{s}: drop {p} (build_point_releases={n})")
-        for p, pins in points.items():
-            for t in sorted(pins.keys() - targets):
-                del pins[t]
-                ch.add(f"{p}: drop pin of unlisted target {t}")
-    if not m["policy"]["snapshot"]:
-        if m["snapshot"]:
-            ch.add("snapshot: clear (policy.snapshot is false)")
-        m["snapshot"] = {}
-    else:
-        want = targets - set(m["snapshot_exclude"])
-        for t in sorted(m["snapshot"].keys() - want):
-            del m["snapshot"][t]
-            ch.add(f"SNAPSHOT: drop pin of unlisted/excluded target {t}")
+    for d, series in m["releases"].items():
+        title = DISTRO[d].title
+        for s, points in series.items():
+            for p in sorted(points, key=version_key, reverse=True)[n:]:
+                del points[p]
+                ch.add(f"{title} {s}: drop {p} (build_point_releases={n})")
+            for p, pins in points.items():
+                for t in sorted(pins.keys() - targets):
+                    del pins[t]
+                    ch.add(f"{title} {p}: drop pin of unlisted target {t}")
 
 
 def fill_missing_release_pins(m: dict, up: Upstream, ch: Changes) -> None:
-    for points in m["releases"].values():
-        for p, pins in points.items():
-            for t in m["targets"]:
-                if t not in pins:
-                    pins[t] = up.pin("release", p, t)
-                    ch.add(f"{p} {t}: pin {describe(pins[t])}")
-                elif pins[t] is None:
-                    # Absent when pinned; upstream may still upload it to this release later.
-                    try:
-                        live = up.pin("release", p, t)
-                    except BadSignature:
-                        raise
-                    except (NotFound, Fatal) as e:
-                        notice(f"{p} {t}: appearing upstream but not complete yet ({e})")
-                        continue
-                    if live is not None:
-                        pins[t] = live
-                        ch.add(f"{p} {t}: uploaded late, pin {describe(live)}")
-
-
-def fill_missing_snapshot_pins(m: dict, up: Upstream, ch: Changes) -> None:
-    if not m["policy"]["snapshot"]:
-        return
-    for t in m["targets"]:
-        if t in m["snapshot_exclude"] or t in m["snapshot"]:
-            continue
-        m["snapshot"][t] = up.pin("snapshot", "SNAPSHOT", t)
-        ch.add(f"SNAPSHOT {t}: pin {describe(m['snapshot'][t])}")
+    for d, _, p, pins in all_points(m):
+        title = DISTRO[d].title
+        for t in m["targets"]:
+            if t not in pins:
+                pins[t] = up.pin(d, p, t)
+                ch.add(f"{title} {p} {t}: pin {describe(pins[t])}")
+            elif pins[t] is None:
+                # Absent when pinned; upstream may still upload it to this release later.
+                try:
+                    live = up.pin(d, p, t)
+                except BadSignature:
+                    raise
+                except (NotFound, Fatal) as e:
+                    notice(f"{title} {p} {t}: appearing upstream but not complete yet ({e})")
+                    continue
+                if live is not None:
+                    pins[t] = live
+                    ch.add(f"{title} {p} {t}: uploaded late, pin {describe(live)}")
 
 
 def describe(pin: dict | None) -> str:
@@ -279,7 +251,6 @@ def fill(m: dict, up: Upstream) -> Changes:
     ch = Changes()
     apply_local_policy(m, ch)
     fill_missing_release_pins(m, up, ch)
-    fill_missing_snapshot_pins(m, up, ch)
     return ch
 
 
@@ -339,16 +310,17 @@ def tracked_series(versions: dict) -> set[str]:
     return out
 
 
-def version_complete(m: dict, up: Upstream, s: str, v: str, current: dict) -> dict | None:
+def version_complete(m: dict, up: Upstream, d: str, s: str, v: str, current: dict) -> dict | None:
     """Pins for every target of point release v, or None while v is incomplete upstream."""
+    title = DISTRO[d].title
     pins = {}
     try:
         for t in m["targets"]:
-            pins[t] = up.pin("release", v, t)
+            pins[t] = up.pin(d, v, t)
     except BadSignature:
         raise
     except (NotFound, Fatal) as e:
-        notice(f"{v}: not complete upstream yet ({e}); keeping series {s} unchanged")
+        notice(f"{title} {v}: not complete upstream yet ({e}); keeping series {s} unchanged")
         return None
     if current:
         ref = min(current, key=lambda p: (version_key(p) > version_key(v),
@@ -356,98 +328,65 @@ def version_complete(m: dict, up: Upstream, s: str, v: str, current: dict) -> di
         required = {t for t, pin in current[ref].items() if pin is not None and t in pins}
         why = f"non-null in {ref}"
     else:
-        listed = fetch_release_targets(v)
+        listed = fetch_release_targets(d, v)
         if listed is None:
-            notice(f"{v}: .targets.json not published yet; keeping series {s} unchanged")
+            notice(f"{title} {v}: .targets.json not published yet; keeping series {s} unchanged")
             return None
         required = set(m["targets"]) & listed
         why = f"listed in {v}/.targets.json"
     if missing := sorted(t for t in required if pins[t] is None):
-        notice(f"{v}: targets {missing} ({why}) not uploaded yet; keeping series {s} unchanged")
+        notice(f"{title} {v}: targets {missing} ({why}) not uploaded yet; keeping series {s} unchanged")
         return None
     return pins
 
 
 def bump_releases(m: dict, up: Upstream, ch: Changes) -> None:
-    if m["policy"]["hold_openwrt"]:
-        log("releases: hold_openwrt, keeping listed point releases")
+    if m["policy"]["hold_releases"]:
+        log("releases: hold_releases, keeping listed point releases")
         return
-    versions = fetch_versions()
-    tracked = tracked_series(versions)
-    log(f"tracked series: {sorted(tracked)}")
     n = m["policy"]["build_point_releases"]
-    for s in sorted(m["releases"].keys() - tracked):
-        del m["releases"][s]
-        ch.add(f"drop series {s} (no longer stable/oldstable)")
-    for s in sorted(tracked, key=version_key):
-        cands = sorted({v for v in versions.get("versions_list", [])
-                        if POINT_RE.match(v) and series_of(v) == s}, key=version_key, reverse=True)
-        window = cands[:n]
-        current = m["releases"].get(s, {})
-        if not window or set(window) == current.keys():
-            continue
-        new: dict[str, dict] = {}
-        for v in window:
-            if v in current:
+    for distro in DISTROS:
+        d, title = distro.name, distro.title
+        rel = m["releases"][d]
+        versions = fetch_versions(d)
+        tracked = tracked_series(versions)
+        log(f"{title}: tracked series {sorted(tracked)}")
+        for s in sorted(rel.keys() - tracked):
+            del rel[s]
+            ch.add(f"{title}: drop series {s} (no longer stable/oldstable)")
+        for s in sorted(tracked, key=version_key):
+            if not trusts(d, s):
+                notice(f"{title} {s}: no signing key keys/{d}-{s}-<keyid>.pub; skipping the series")
                 continue
-            pins = version_complete(m, up, s, v, current)
-            if pins is None:
-                break
-            new[v] = pins
-        else:
-            m["releases"][s] = {v: current[v] if v in current else new[v] for v in window}
-            for v in sorted(current.keys() - set(window), key=version_key):
-                ch.add(f"{s}: {v} left the build window")
-            for v in sorted(new, key=version_key):
-                ch.add(f"{s}: add {v} (" + ", ".join(f"{t} {describe(p)}" for t, p in new[v].items()) + ")")
+            cands = sorted({v for v in versions.get("versions_list", [])
+                            if POINT_RE.match(v) and series_of(v) == s}, key=version_key, reverse=True)
+            window = cands[:n]
+            current = rel.get(s, {})
+            if not window or set(window) == current.keys():
+                continue
+            new: dict[str, dict] = {}
+            for v in window:
+                if v in current:
+                    continue
+                pins = version_complete(m, up, d, s, v, current)
+                if pins is None:
+                    break
+                new[v] = pins
+            else:
+                rel[s] = {v: current[v] if v in current else new[v] for v in window}
+                for v in sorted(current.keys() - set(window), key=version_key):
+                    ch.add(f"{title} {s}: {v} left the build window")
+                for v in sorted(new, key=version_key):
+                    ch.add(f"{title} {s}: add {v} (" +
+                           ", ".join(f"{t} {describe(p)}" for t, p in new[v].items()) + ")")
 
 
-def bump_snapshot(m: dict, manifest: dict, up: Upstream, ch: Changes) -> None:
-    if not m["policy"]["snapshot"]:
-        return
-    if m["policy"]["hold_openwrt"]:
-        fill_missing_snapshot_pins(m, up, ch)
-        return
-    ph = m["phantun"]
-    published = {entry_key(e) for e in manifest.get("entries", [])}
-    for t in m["targets"]:
-        if t in m["snapshot_exclude"]:
-            continue
-        if t not in m["snapshot"]:
-            m["snapshot"][t] = up.pin("snapshot", "SNAPSHOT", t)
-            ch.add(f"SNAPSHOT {t}: pin {describe(m['snapshot'][t])}")
-            continue
-        stored = m["snapshot"][t]
-        try:
-            live = up.pin("snapshot", "SNAPSHOT", t)
-        except BadSignature:
-            raise
-        except (NotFound, Fatal) as e:
-            # Still mid-upload after the retries: keep the current pin, check again next run.
-            notice(f"SNAPSHOT {t}: upstream not consistent ({e}); keeping {describe(stored)}")
-            continue
-        if stored is None or live is None:
-            if not pin_equal(stored, live):
-                m["snapshot"][t] = live
-                ch.add(f"SNAPSHOT {t}: {describe(stored)} -> {describe(live)}")
-            continue
-        if live["kernel"] != stored["kernel"]:
-            m["snapshot"][t] = live
-            ch.add(f"SNAPSHOT {t}: new kernel {describe(stored)} -> {describe(live)}")
-            continue
-        key = ("snapshot", "SNAPSHOT", t, stored["kernel"], ph["version"], int(ph["pkg_release"]))
-        if key not in published and live["sdk_sha256"] != stored["sdk_sha256"]:
-            m["snapshot"][t] = live
-            ch.add(f"SNAPSHOT {t}: refresh stale unbuilt pin {describe(stored)} -> {describe(live)}")
-
-
-def bump(m: dict, manifest: dict, up: Upstream) -> Changes:
+def bump(m: dict, up: Upstream) -> Changes:
     ch = Changes()
     apply_local_policy(m, ch)
     bump_phantun(m, ch)
     bump_releases(m, up, ch)
     fill_missing_release_pins(m, up, ch)
-    bump_snapshot(m, manifest, up, ch)
     return ch
 
 
@@ -459,10 +398,7 @@ def cmd_fill_or_bump(args) -> int:
         return 1
     m = copy.deepcopy(m)
     up = Upstream()
-    if args.cmd == "fill":
-        ch = fill(m, up)
-    else:
-        ch = bump(m, load_json(args.manifest), up)
+    ch = fill(m, up) if args.cmd == "fill" else bump(m, up)
     if errs := structure_errors(m) or shape_errors(m):
         for e in errs:
             log(f"result invalid: {e}")
@@ -478,37 +414,20 @@ def cmd_fill_or_bump(args) -> int:
 # --------------------------------------------------------------------------- plan
 
 
-def make_item(m: dict, channel: str, series: str | None, version: str, target: str,
-              pin: dict) -> dict:
+def make_item(m: dict, distro: str, series: str, version: str, target: str, pin: dict) -> dict:
     ph = m["phantun"]
-    slug = target.replace("/", "-")
-    item = {
-        "id": f"release-{version}-{slug}" if channel == "release" else f"snapshot-{slug}",
-        "channel": channel, "series": series, "version": version, "target": target,
+    return {
+        "id": f"{distro}-{version}-{target.replace('/', '-')}",
+        "distro": distro, "series": series, "version": version, "target": target,
         **{k: pin[k] for k in PIN_FIELDS},
         "phantun_version": ph["version"], "phantun_sha256": ph["tarball_sha256"],
         "pkg_release": ph["pkg_release"], "smoke": target == SMOKE_TARGET,
     }
-    return item
 
 
 def desired_items(m: dict) -> list[dict]:
-    items = []
-    for s, points in m["releases"].items():
-        for p, pins in points.items():
-            for t in m["targets"]:
-                if pins.get(t) is not None:
-                    items.append(make_item(m, "release", s, p, t, pins[t]))
-    if m["policy"]["snapshot"]:
-        for t, pin in m["snapshot"].items():
-            if pin is not None and t not in m["snapshot_exclude"]:
-                items.append(make_item(m, "snapshot", None, "SNAPSHOT", t, pin))
-    return items
-
-
-def item_key(it: dict) -> tuple:
-    return (it["channel"], it["version"], it["target"], it["kernel"], it["phantun_version"],
-            int(it["pkg_release"]))
+    return [make_item(m, d, s, p, t, pins[t])
+            for d, s, p, pins in all_points(m) for t in m["targets"] if pins.get(t) is not None]
 
 
 def git(*args: str) -> str:
@@ -516,8 +435,10 @@ def git(*args: str) -> str:
                           text=True).stdout
 
 
-def newest_points(m: dict) -> list[tuple[str, str]]:
-    return [(s, max(points, key=version_key)) for s, points in m["releases"].items() if points]
+def newest_points(m: dict) -> list[tuple[str, str, str]]:
+    """(distro, series, newest point release) of every listed series."""
+    return [(d, s, max(points, key=version_key))
+            for d, series in m["releases"].items() for s, points in series.items() if points]
 
 
 def pr_items(m: dict, base_ref: str, pr_title: str) -> list[dict]:
@@ -538,40 +459,24 @@ def pr_items(m: dict, base_ref: str, pr_title: str) -> list[dict]:
 
     items: dict[str, dict] = {}
 
-    def add(channel, s, v, t, pin):
-        if pin is not None:
-            it = make_item(m, channel, s, v, t, pin)
-            items[it["id"]] = it
+    def add_newest(t: str) -> None:
+        for d, s, p in newest_points(m):
+            if (pin := m["releases"][d][s][p].get(t)) is not None:
+                it = make_item(m, d, s, p, t, pin)
+                items[it["id"]] = it
 
-    snapshot_on = m["policy"]["snapshot"]
-    excl = set(m["snapshot_exclude"])
     if base is None or structure_errors(base):
         changed_targets = set(m["targets"])
     else:
         changed_targets = set(m["targets"]) - set(base["targets"])
-        for t in m["targets"]:
-            for s, points in m["releases"].items():
-                for p, pins in points.items():
-                    bpins = base["releases"].get(s, {}).get(p, {})
-                    if t in bpins and not pin_equal(bpins[t], pins.get(t)):
-                        changed_targets.add(t)
-            if t in base["snapshot"] and not pin_equal(base["snapshot"][t], m["snapshot"].get(t)):
-                changed_targets.add(t)
-            if t in set(base["snapshot_exclude"]) - excl:
-                changed_targets.add(t)
-    for t in sorted(changed_targets):
-        for s, p in newest_points(m):
-            add("release", s, p, t, m["releases"][s][p].get(t))
-        if snapshot_on and t not in excl:
-            add("snapshot", None, "SNAPSHOT", t, m["snapshot"].get(t))
+        for d, s, p, pins in all_points(m):
+            bpins = base["releases"][d].get(s, {}).get(p, {})
+            changed_targets.update(t for t in m["targets"]
+                                   if t in bpins and not pin_equal(bpins[t], pins.get(t)))
     if changed_files & {"scripts/build-one.sh"} or any(f.startswith("openwrt/") for f in changed_files):
-        for t in m["targets"]:
-            for s, p in newest_points(m):
-                add("release", s, p, t, m["releases"][s][p].get(t))
-        if snapshot_on:
-            for t in PR_SNAPSHOT_TARGETS:
-                if t in m["targets"] and t not in excl:
-                    add("snapshot", None, "SNAPSHOT", t, m["snapshot"].get(t))
+        changed_targets = set(m["targets"])
+    for t in sorted(changed_targets):
+        add_newest(t)
     return sorted(items.values(), key=lambda it: it["id"])
 
 
@@ -582,13 +487,13 @@ def cmd_plan(args) -> int:
             log(f"invalid: {e}")
         return 1
     manifest = load_json(args.manifest)
-    entries = manifest.get("entries", [])
+    entries, discontinued = manifest_entries(manifest)
     if args.pr_base:
         items = pr_items(m, args.pr_base, args.pr_title or os.environ.get("PR_TITLE", ""))
         publish = False
     else:
-        published = {tuple(entry_key(e)) for e in entries}
-        missing = [it for it in desired_items(m) if item_key(it) not in published]
+        published = {entry_key(e) for e in entries}
+        missing = [it for it in desired_items(m) if entry_key(it) not in published]
         if args.site_only:
             # A push that only changed the feed page: render and deploy it, never build.
             if missing:
@@ -599,6 +504,8 @@ def cmd_plan(args) -> int:
         _, deleted = retention(entries, m)
         for e, why in deleted:
             log(f"would prune {e['path']}: {why}")
+        for e in discontinued:
+            log(f"would prune {e['path']}: SNAPSHOT packages are no longer published")
         resign = bool(entries) and manifest.get("pubkey_sha256") != sha256_file(Path(args.pubkey))
         if resign:
             log("would re-sign every APK and index: manifest.json pubkey_sha256 != --pubkey")
@@ -606,7 +513,7 @@ def cmd_plan(args) -> int:
             entries, sha256_file(Path(args.pubkey)), m["targets"])
         if stale_page:
             log("would regenerate index.html: it differs from what webpage.py renders")
-        publish = bool(items) or bool(deleted) or resign or stale_page
+        publish = bool(items) or bool(deleted) or bool(discontinued) or resign or stale_page
     if len(items) > MAX_ITEMS:
         raise Fatal(f"{len(items)} build items > {MAX_ITEMS}")
     for it in items:
@@ -635,13 +542,11 @@ def main() -> int:
 
     f = sub.add_parser("fill")
     f.add_argument("--matrix", default=str(DEFAULT_MATRIX))
-    f.add_argument("--manifest", help="accepted for symmetry with bump; unused")
     f.add_argument("--in-memory", action="store_true", help="do not rewrite --matrix")
     f.add_argument("--out", help="with --in-memory: where to write the filled matrix")
 
     b = sub.add_parser("bump")
     b.add_argument("--matrix", default=str(DEFAULT_MATRIX))
-    b.add_argument("--manifest", required=True)
 
     p = sub.add_parser("plan")
     p.add_argument("--matrix", default=str(DEFAULT_MATRIX))

@@ -541,9 +541,8 @@ td {
   vertical-align: middle;
 }
 
-/* A line above every listed row but the first; none within a target's run of rows (SNAPSHOT keeps
-   several kernels per target, marked "more"). Rows hidden by the target filter are skipped. */
-tbody tr:not([hidden]) ~ tr:not(.more) td {
+/* A line above every listed row but the first. Rows hidden by the target filter are skipped. */
+tbody tr:not([hidden]) ~ tr td {
   border-top-color: var(--border);
 }
 
@@ -561,11 +560,6 @@ td.target {
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 400;
-}
-
-tr.more td.target,
-tr.more .arch {
-  color: transparent;
 }
 
 .mono {
@@ -687,16 +681,10 @@ tr.more .arch {
     text-transform: uppercase;
   }
 
-  td.target,
-  tr.more td.target {
+  td.target {
     display: block;
     padding: 0 0 8px;
-    color: inherit;
     font-size: 1rem;
-  }
-
-  tr.more .arch {
-    color: var(--muted);
   }
 
   .vermagic {
