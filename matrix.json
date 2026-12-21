@@ -26,6 +26,78 @@
   "releases": {
     "openwrt": {
       "25.12": {
+        "25.12.7": {
+          "ath79/generic": {
+            "sdk": "openwrt-sdk-25.12.7-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "3a247b11c2873effa721c5bc1a116942a46d940364b0fc3479bb8e24ae0f0819",
+            "kernel": "6.12.122-1-22ab42ff01a919b2acd94f7f9a9b8952",
+            "arch": "mips_24kc",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "bcm27xx/bcm2712": {
+            "sdk": "openwrt-sdk-25.12.7-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "b2af26efdf503dec5b58a6743074b177f3c13c176696b2c6260fe0413c3285ef",
+            "kernel": "6.12.122-1-4e72e1b29e3bb72a4561201b2b114f7b",
+            "arch": "aarch64_cortex-a76",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "ipq40xx/generic": {
+            "sdk": "openwrt-sdk-25.12.7-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+            "sdk_sha256": "5efad7132579490f8c8c6f144a0ebea5d7fcb38cae59821ef25d6d8143e2b83c",
+            "kernel": "6.12.122-1-19475509e7252b203c060e7be9333212",
+            "arch": "arm_cortex-a7_neon-vfpv4",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "mediatek/filogic": {
+            "sdk": "openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "de190954b4beff475f1b1a4dcd076ad55612a66ab3db4e01abada876ef8348bb",
+            "kernel": "6.12.122-1-d8fec27422a1f85c9ef6749beff86102",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "mediatek/mt7622": {
+            "sdk": "openwrt-sdk-25.12.7-mediatek-mt7622_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "42c9befba9da5d98c56a73bdeafca58e4c988bea7771ea6c048c7a23797f4bfb",
+            "kernel": "6.12.122-1-30e4de7b4a725a404b096d4b90611e62",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "qualcommax/ipq50xx": {
+            "sdk": "openwrt-sdk-25.12.7-qualcommax-ipq50xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "7813ca1f482df01a39e792cbf64b97fd7a24545bfbdafb3dfa7ee2da54bdc129",
+            "kernel": "6.12.122-1-a664facdba34b72fd3da837193ec30e5",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "qualcommax/ipq807x": {
+            "sdk": "openwrt-sdk-25.12.7-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "9f59f229134edd10521078efe3ea4499d47e773a9cf65e752a1a4f495c334850",
+            "kernel": "6.12.122-1-e199d0f4ffa8b6b85d28a817c0e67c65",
+            "arch": "aarch64_cortex-a53",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "ramips/mt7621": {
+            "sdk": "openwrt-sdk-25.12.7-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "9d11a54d3cebc81879a9c4b1a68e871cbeba230ac89a4502ee36a21bbd888077",
+            "kernel": "6.12.122-1-056a353a2942e6b1168b526f60e3c1e1",
+            "arch": "mipsel_24kc",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "rockchip/armv8": {
+            "sdk": "openwrt-sdk-25.12.7-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "01c88a082e5507887663607cb732f4392219375717ed31358ea67eb2e5f59f9c",
+            "kernel": "6.12.122-1-4efc194b1e2204eb1f0d7a0bab8995dc",
+            "arch": "aarch64_generic",
+            "version_code": "r33553-be3d18fc70"
+          },
+          "x86/64": {
+            "sdk": "openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+            "sdk_sha256": "361302a2b1b006e4391155ad604f14f394f6e2d7ce6e196a959c786158e5dde7",
+            "kernel": "6.12.122-1-4ccadfe0a10b67abfe7925d582844108",
+            "arch": "x86_64",
+            "version_code": "r33553-be3d18fc70"
+          }
+        },
         "25.12.6": {
           "ath79/generic": {
             "sdk": "openwrt-sdk-25.12.6-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
@@ -96,78 +168,6 @@
             "kernel": "6.12.112-1-b4125196ecec75391093e1e2edeba490",
             "arch": "x86_64",
             "version_code": "r33311-981c978eff"
-          }
-        },
-        "25.12.5": {
-          "ath79/generic": {
-            "sdk": "openwrt-sdk-25.12.5-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "bc4307ae2065c0c0b7c84627356e9f3d368a5a803c81552fcb77aa034a843f5a",
-            "kernel": "6.12.94-1-f58943ca8e5ad0ff489b492a7983a376",
-            "arch": "mips_24kc",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "bcm27xx/bcm2712": {
-            "sdk": "openwrt-sdk-25.12.5-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "c6aab717ce7c27d154c6c63b4dd7acaf4d9d9f58358f10ed6d161e93716119d3",
-            "kernel": "6.12.94-1-6c3414ad190d2478c34392d2c945350d",
-            "arch": "aarch64_cortex-a76",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "ipq40xx/generic": {
-            "sdk": "openwrt-sdk-25.12.5-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
-            "sdk_sha256": "af3d15643f8459335b1c98dc97dd47897d2d8e825a990a161b16b43de2281515",
-            "kernel": "6.12.94-1-5ed030ea8ee0eba7ceb179afb7c2de66",
-            "arch": "arm_cortex-a7_neon-vfpv4",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "mediatek/filogic": {
-            "sdk": "openwrt-sdk-25.12.5-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "ff4a38a397caa2cfe1c39e18f84ddede14878221b3593c3f2c4cfe24e3ec4c25",
-            "kernel": "6.12.94-1-5a6c1f71be683ae9980b15d3ce73e24d",
-            "arch": "aarch64_cortex-a53",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "mediatek/mt7622": {
-            "sdk": "openwrt-sdk-25.12.5-mediatek-mt7622_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "0bd25a391256dbe9ad1f9c6f313364b1f9eddcc0e280c829d644034981ad8306",
-            "kernel": "6.12.94-1-5721f98a447ca737b75326f25e62c50c",
-            "arch": "aarch64_cortex-a53",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "qualcommax/ipq50xx": {
-            "sdk": "openwrt-sdk-25.12.5-qualcommax-ipq50xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "3280dcfdfeb230e121fb9fd95e862e670f5959477ee942f85c6265f9dcfc9740",
-            "kernel": "6.12.94-1-d87093ae313df0a8c4c28e9b3e501a89",
-            "arch": "aarch64_cortex-a53",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "qualcommax/ipq807x": {
-            "sdk": "openwrt-sdk-25.12.5-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "7aabdda8607c372cb0fd526f0eede2f680ae7d95a4758a38bbb49381e5c97621",
-            "kernel": "6.12.94-1-dbd7ac5945a1d38dbc7f22bedd674e40",
-            "arch": "aarch64_cortex-a53",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "ramips/mt7621": {
-            "sdk": "openwrt-sdk-25.12.5-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "9962084f4131610e90e48bc864c6ceade0b238f15f335de5f672910532b20e9c",
-            "kernel": "6.12.94-1-35fb64ea09ee15c2f267bd5436b7f178",
-            "arch": "mipsel_24kc",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "rockchip/armv8": {
-            "sdk": "openwrt-sdk-25.12.5-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "59194a023968398af64bfa7d8bc3eac322641f6dc9cdbade28a4d9dd41866eba",
-            "kernel": "6.12.94-1-5fab3a97d147fbf8146094eeebd78fd9",
-            "arch": "aarch64_generic",
-            "version_code": "r33051-f5dae5ece4"
-          },
-          "x86/64": {
-            "sdk": "openwrt-sdk-25.12.5-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-            "sdk_sha256": "0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c",
-            "kernel": "6.12.94-1-a7bc15f451f9652701ba04af9cfb0b95",
-            "arch": "x86_64",
-            "version_code": "r33051-f5dae5ece4"
           }
         }
       }
