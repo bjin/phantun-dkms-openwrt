@@ -1,8 +1,8 @@
 {
   "schema": 2,
   "phantun": {
-    "version": "0.6.0.1",
-    "tarball_sha256": "cebd1ae10c76dccaa4ae73bb1212996366c098a5ed4312e06a1bcd9fff72c47e",
+    "version": "0.7.0",
+    "tarball_sha256": "254477f32772455fcbb057f57d0cbd1392940e2bdc418eda2e04c94fceaa346a",
     "pkg_release": 1,
     "hold": false
   },
