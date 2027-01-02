@@ -47,6 +47,7 @@ class Distro:
     # Download roots holding releases/<version>/: the official host first, then mirrors with a
     # global CDN or in the US (close to GitHub runners). Keep in sync with build-one.sh.
     hosts: tuple[str, ...]
+    capped: bool  # the official host is bandwidth-capped: large files come from the mirrors first
     archive: str | None  # where old releases move; never asked for .versions.json
     # "gpg": sha256sums.asc, signed with OPENWRT_KEY; "usign": sha256sums.sig, signed with the
     # series' key keys/<name>-<series>-<keyid>.pub.
@@ -55,12 +56,12 @@ class Distro:
 
 DISTROS = (
     Distro("openwrt", "OpenWrt", "",
-           ("https://downloads.openwrt.org", "https://openwrt.pixeldeck.net",
-            "https://mirrors.cicku.me/openwrt"),
-           "https://archive.openwrt.org", "gpg"),
+           ("https://downloads.openwrt.org", "https://mirrors.cicku.me/openwrt",
+            "https://openwrt.pixeldeck.net"),
+           True, "https://archive.openwrt.org", "gpg"),
     Distro("immortalwrt", "ImmortalWrt", "immortalwrt/",
            ("https://downloads.immortalwrt.org", "https://immortalwrt.kyarucloud.moe"),
-           None, "usign"),
+           False, None, "usign"),
 )
 DISTRO = {d.name: d for d in DISTROS}
 
@@ -310,14 +311,16 @@ def parse_sha256sums(text: str) -> dict[str, str]:
 # --------------------------------------------------------------------------- upstream
 
 
-def release_roots(distro: str) -> list[str]:
-    """Hosts holding releases/<version>/, in the order they are tried."""
+def release_roots(distro: str, *, bulk: bool = False) -> list[str]:
+    """Hosts holding releases/<version>/, in the order they are tried. bulk is for large files of a
+    pinned release; what decides a pin comes from the official host first, as mirrors lag."""
     d = DISTRO[distro]
-    return [*d.hosts, *([d.archive] if d.archive else [])]
+    hosts = (*d.hosts[1:], d.hosts[0]) if bulk and d.capped else d.hosts
+    return [*hosts, *([d.archive] if d.archive else [])]
 
 
-def target_bases(distro: str, version: str, target: str) -> list[str]:
-    return [f"{h}/releases/{version}/targets/{target}/" for h in release_roots(distro)]
+def target_bases(distro: str, version: str, target: str, *, bulk: bool = False) -> list[str]:
+    return [f"{h}/releases/{version}/targets/{target}/" for h in release_roots(distro, bulk=bulk)]
 
 
 def fetch_verified_sums(distro: str, series: str, base: str) -> tuple[str, dict[str, str]]:

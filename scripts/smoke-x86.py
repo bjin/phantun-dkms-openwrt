@@ -23,17 +23,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import (  # noqa: E402
     DISTRO, KERNEL_RE, BadSignature, Fatal, NotFound, fetch_verified_sums, http_get, log, series_of,
-    target_bases,
+    sha256_file, target_bases,
 )
 
 PROMPT = r"root@[^:\r\n]*:[^#\r\n]*# "
 TARGET = "x86/64"
 
 
-def fetch_image(distro: str, version: str, dest: Path) -> None:
-    name = f"{distro}-{version}-x86-64-generic-ext4-combined.img.gz"
-    gz = dest.with_name(name)
-    data: bytes | None = None
+def image_sha256(distro: str, version: str, name: str) -> str:
+    """The image's hash in the signature-verified sha256sums."""
     last_err: Fatal | None = None
     for base in target_bases(distro, version, TARGET):
         try:
@@ -48,26 +46,37 @@ def fetch_image(distro: str, version: str, dest: Path) -> None:
             continue
         if name not in sums:
             raise Fatal(f"{name} not listed in {base}sha256sums")
-        if gz.is_file() and hashlib.sha256(gz.read_bytes()).hexdigest() == sums[name]:
-            log(f"reusing verified {gz}")
-            data = gz.read_bytes()
-            break
+        return sums[name]
+    raise last_err or Fatal(f"no sha256sums for {DISTRO[distro].title} {version} {TARGET}")
+
+
+def download_image(distro: str, version: str, name: str, sha256: str) -> bytes:
+    last_err: Fatal | None = None
+    for base in target_bases(distro, version, TARGET, bulk=True):
         log(f"downloading {base}{name}")
         try:
-            cand = http_get(base + name, timeout=600)
+            data = http_get(base + name)
         except (NotFound, Fatal) as e:
             last_err = e if isinstance(e, Fatal) else Fatal(f"{base}{name}: 404")
-            log(f"{last_err}; trying next mirror")
-            continue
-        if hashlib.sha256(cand).hexdigest() != sums[name]:
-            last_err = Fatal(f"{name}: sha256 mismatch against verified sha256sums")
-            log(f"{last_err}; trying next mirror")
-            continue
-        gz.write_bytes(cand)
-        data = cand
-        break
-    if data is None:
-        raise last_err or Fatal(f"no sha256sums for {DISTRO[distro].title} {version} {TARGET}")
+        else:
+            if hashlib.sha256(data).hexdigest() == sha256:
+                return data
+            last_err = Fatal(f"{base}{name}: sha256 mismatch against verified sha256sums")
+        log(f"{last_err}; trying next mirror")
+    assert last_err is not None
+    raise last_err
+
+
+def fetch_image(distro: str, version: str, dest: Path) -> None:
+    name = f"{distro}-{version}-x86-64-generic-ext4-combined.img.gz"
+    gz = dest.with_name(name)
+    sha256 = image_sha256(distro, version, name)
+    if gz.is_file() and sha256_file(gz) == sha256:
+        log(f"reusing verified {gz}")
+        data = gz.read_bytes()
+    else:
+        data = download_image(distro, version, name, sha256)
+        gz.write_bytes(data)
     # The image carries metadata after the gzip stream; decompress the first member only.
     d = zlib.decompressobj(wbits=31)
     dest.write_bytes(d.decompress(data) + d.flush())

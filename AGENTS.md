@@ -34,8 +34,9 @@ Design and details are in `DEVELOPMENT.md`; `README.md` is for router users only
   GitHub Actions pinned by commit SHA; branches `master` and `gh-pages` only.
 - Write `matrix.json` through `matrix.py` (canonical order via `common.dump_matrix`).
 - Download hosts used by CI (`DISTROS` in `common.py`, mirrored in `build-one.sh`): the official
-  host, then mirrors with a global CDN or in the US. Nearby mirrors for local builds go into
-  `--cache` by hand, never into the scripts.
+  host, then mirrors with a global CDN or in the US. OpenWrt SDKs and images come from the mirrors
+  first (the official origin is bandwidth-capped); pins and metadata always from the official host
+  first. Nearby mirrors for local builds go into `--cache` by hand, never into the scripts.
 - The recipe is rendered with `sed`; never pass `PKG_*` variables on the make command line.
 - Load the module with `insmod`; OpenWrt's `modprobe` does not pass parameters.
 - Scratch files go in `work/` (git-ignored).

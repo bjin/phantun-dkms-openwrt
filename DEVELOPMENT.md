@@ -37,13 +37,20 @@ Stable releases ≥ 25.12 of two distributions are built, for one shared `target
 |---|---|---|
 | key in `matrix.json`, manifest, plan items; file name prefix | `openwrt` | `immortalwrt` |
 | feed tree on Pages | `releases/…` (root) | `immortalwrt/releases/…` |
-| download hosts (in order) | `downloads.openwrt.org` (Fastly), `openwrt.pixeldeck.net` (US), `mirrors.cicku.me/openwrt` (Cloudflare), then `archive.openwrt.org` (old releases) | `downloads.immortalwrt.org` (Montréal), `immortalwrt.kyarucloud.moe` (Cloudflare) |
+| metadata hosts (in order) | `downloads.openwrt.org` (Fastly), `mirrors.cicku.me/openwrt` (Cloudflare), `openwrt.pixeldeck.net` (US), then `archive.openwrt.org` (old releases) | `downloads.immortalwrt.org` (Montréal), `immortalwrt.kyarucloud.moe` (Cloudflare) |
+| SDK and image hosts (in order) | `mirrors.cicku.me/openwrt`, `openwrt.pixeldeck.net`, `downloads.openwrt.org`, then `archive.openwrt.org` | as above |
 | `sha256sums` signature | `sha256sums.asc`, GPG, one key | `sha256sums.sig`, usign (Ed25519), one key per series |
 | kernel `CONFIG_WERROR` | `y` | not set |
 
-Hosts after the official one are mirrors with a global CDN or in the US, close to the GitHub
-runners; China mirrors (USTC, NJU, …) are fast from China but not used by CI. A local build can
-put a tarball fetched from any mirror into `--cache`: it is verified against the pin either way.
+The mirrors have a global CDN or are in the US, close to the GitHub runners; China mirrors (USTC,
+NJU, …) are fast from China but not used by CI. A local build can put a tarball fetched from any
+mirror into `--cache`: it is verified against the pin either way.
+
+OpenWrt's large files come from the mirrors first because the origin behind downloads.openwrt.org
+is capped (200 Mbit/s for everyone) once OpenWrt exceeds its sponsored traffic, which happened in
+January, November and December 2026; Fastly passes cache misses through, so SDK downloads then
+crawl or stall for days. Pins and metadata are small and stay on the official host first, because
+mirrors lag it.
 
 SNAPSHOT builds are not made: SNAPSHOT kernels changed identity every few days per target, so
 packages aged out within weeks. The first publish after the switch deletes the feed's SNAPSHOT
@@ -242,8 +249,11 @@ use the target toolchain.
 field; see the script header). Steps:
 
 1. Validate every input strictly; refuse root; work dir without whitespace.
-2. Download the SDK from the distribution's hosts in order, verify the pinned sha256 (mismatch or
-   not found → failure). `--cache` keeps verified SDK/source tarballs between local runs.
+2. Download the SDK from the distribution's hosts in order and verify the pinned sha256. A transfer
+   that breaks, or stays below a speed floor for 30 s, is resumed from the next host; the floor
+   starts at 1 MiB/s and drops fourfold per round over the hosts, to 1 KiB/s. A host that answers
+   404 or completes a file with another sha256 is not asked again; no host left → failure.
+   `--cache` keeps verified SDK/source tarballs between local runs.
 3. Extract (`tar --zstd --strip-components=1`), delete the tarball.
 4. Identity: `include/kernel.mk` fallback hash == pinned vermagic, single
    `build_dir/target-*/linux-*/linux-<v>` with `<v>` == pinned linux version.

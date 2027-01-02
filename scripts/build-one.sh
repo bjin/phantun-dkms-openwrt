@@ -90,16 +90,17 @@ if [[ -n $cache ]]; then mkdir -p "$cache"; cache=$(realpath "$cache"); fi
 apk_version="$linux_version.$phantun_version-r$pkg_release"
 kernel_dep="kernel=$linux_version~$vermagic-r$linux_release"
 tgt=${target%/*} sub=${target#*/}
-# Official host first, then mirrors with a global CDN or in the US (close to GitHub runners), then
-# where old releases move. Keep in sync with DISTROS in common.py.
+# Mirrors have a global CDN or are in the US (close to GitHub runners). OpenWrt's come before the
+# official host, whose origin is bandwidth-capped; archive.openwrt.org is where old releases move.
+# Keep in sync with release_roots(bulk=True) in common.py.
 case $distro in
-openwrt) hosts=(https://downloads.openwrt.org https://openwrt.pixeldeck.net
-	https://mirrors.cicku.me/openwrt https://archive.openwrt.org) ;;
+openwrt) hosts=(https://mirrors.cicku.me/openwrt https://openwrt.pixeldeck.net
+	https://downloads.openwrt.org https://archive.openwrt.org) ;;
 immortalwrt) hosts=(https://downloads.immortalwrt.org https://immortalwrt.kyarucloud.moe) ;;
 esac
-bases=()
+sdk_urls=()
 for host in "${hosts[@]}"; do
-	bases+=("$host/releases/$version/targets/$target")
+	sdk_urls+=("$host/releases/$version/targets/$target/$sdk")
 done
 started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "item $distro $version $target kernel $kernel -> kmod-phantun $apk_version"
@@ -117,32 +118,48 @@ on_exit() {
 }
 trap on_exit EXIT
 
-curl_get() { # url dest [keep_partial]
-	local url=$1 dest=$2 keep=${3:-} attempt prev cur stalled=0 rc=0
-	[[ -n $keep ]] || rm -f "$dest"
-	for attempt in {1..60}; do
-		prev=$(stat -c %s "$dest" 2>/dev/null || echo 0)
-		rc=0
-		curl --http1.1 -fL -C - --connect-timeout 30 --speed-time 60 --speed-limit 1024 -sS -o "$dest" "$url" || rc=$?
-		[[ $rc == 0 ]] && return 0
-		if [[ $rc == 33 ]]; then
-			rm -f "$dest"
-			prev=0
-		fi
-		cur=$(stat -c %s "$dest" 2>/dev/null || echo 0)
-		if (( cur > prev )); then
-			stalled=0
-		else
-			(( ++stalled >= 3 )) && return "$rc"
-		fi
-		log "curl $url failed (exit $rc, $cur bytes); retry $attempt in 3s"
-		sleep 3
+# Download a file with a pinned sha256 that every url serves. A transfer that breaks or stays below
+# the speed floor for 30 s is resumed from the next url. The floor starts at 1 MiB/s and drops
+# fourfold per round, to 1 KiB/s: a throttled host is left quickly, a slow link still finishes.
+fetch() { # dest sha256 url...
+	local dest=$1 sha256=$2 floor url start rc status actual
+	shift 2
+	local -A urls=()
+	for url in "$@"; do urls[$url]=1; done
+	rm -f "$dest"
+	for floor in 1048576 262144 65536 16384 4096 1024; do
+		(( floor == 1048576 )) || sleep 5
+		for url in "$@"; do
+			[[ -n ${urls[$url]:-} ]] || continue
+			while :; do
+				start=$(stat -c %s "$dest" 2>/dev/null || echo 0)
+				log "downloading $url from byte $start"
+				rc=0
+				status=$(curl --http1.1 -fL -C - --connect-timeout 30 --speed-time 30 --speed-limit "$floor" \
+					-sS -o "$dest" -w '%{http_code}' "$url") || rc=$?
+				if [[ $rc == 0 ]]; then
+					actual=$(sha256sum "$dest" | cut -d' ' -f1)
+					[[ $actual != "$sha256" ]] || return 0
+					log "$url: sha256 $actual != pinned $sha256"
+					rm -f "$dest"
+				elif [[ $rc == 33 ]]; then
+					log "$url: cannot resume"
+					rm -f "$dest"
+				else
+					break
+				fi
+				# The bytes before $start came from another host: ask this one for the whole file.
+				(( start > 0 )) || break
+			done
+			if [[ $rc != 0 && $status != 404 ]]; then
+				log "$url: failed (curl exit $rc, HTTP $status, floor $floor B/s)"
+				continue
+			fi
+			unset "urls[$url]"
+			(( ${#urls[@]} )) || return 1
+		done
 	done
-	return "$rc"
-}
-
-http_status() { # url
-	curl --http1.1 -sS -o /dev/null -I -L --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -w '%{http_code}' "$1"
+	return 1
 }
 
 # Step 2: download and verify the SDK.
@@ -151,27 +168,7 @@ if [[ -n $cache && -f $cache/$sdk ]] && echo "$sdk_sha256  $cache/$sdk" | sha256
 	log "using cached $cache/$sdk"
 	sdk_tar="$cache/$sdk"
 else
-	rm -f "$sdk_tar"
-	got=
-	downloaded=
-	for base in "${bases[@]}"; do
-		status=$(http_status "$base/$sdk")
-		if [[ $status == 404 ]]; then
-			log "$base/$sdk: 404"
-			continue
-		fi
-		got=1
-		log "downloading $base/$sdk"
-		if curl_get "$base/$sdk" "$sdk_tar" keep; then
-			downloaded=1
-			break
-		fi
-		log "$base/$sdk: download failed, trying next mirror"
-	done
-	[[ -n $got ]] || die "SDK $sdk not found upstream"
-	[[ -n $downloaded ]] || die "failed to download SDK $sdk"
-	actual=$(sha256sum "$sdk_tar" | cut -d' ' -f1)
-	[[ $actual == "$sdk_sha256" ]] || die "SDK sha256 $actual != pinned $sdk_sha256"
+	fetch "$sdk_tar" "$sdk_sha256" "${sdk_urls[@]}" || die "failed to download SDK $sdk"
 	if [[ -n $cache ]]; then
 		mv "$sdk_tar" "$cache/$sdk"
 		sdk_tar="$cache/$sdk"
@@ -202,11 +199,11 @@ mkdir -p "$sdkdir/dl"
 if [[ -n $cache && -f $cache/$src ]] && echo "$phantun_sha256  $cache/$src" | sha256sum -c --status; then
 	cp "$cache/$src" "$sdkdir/dl/$src"
 else
-	curl_get "https://github.com/bjin/phantun-dkms/releases/download/v$phantun_version/$src" "$sdkdir/dl/$src"
+	fetch "$sdkdir/dl/$src" "$phantun_sha256" \
+		"https://github.com/bjin/phantun-dkms/releases/download/v$phantun_version/$src" ||
+		die "failed to download $src"
 	[[ -n $cache ]] && cp "$sdkdir/dl/$src" "$cache/$src"
 fi
-echo "$phantun_sha256  $sdkdir/dl/$src" | sha256sum -c --status ||
-	die "$src sha256 $(sha256sum "$sdkdir/dl/$src" | cut -d' ' -f1) != pinned $phantun_sha256"
 mkdir -p "$sdkdir/package/phantun"
 sed -e "s/@PHANTUN_VERSION@/$phantun_version/g" \
 	-e "s/@PHANTUN_SHA256@/$phantun_sha256/g" \
